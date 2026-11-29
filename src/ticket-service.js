@@ -7,7 +7,7 @@ import { inactivityDueAt, latestHumanMessageSince } from './inactivity.js';
 import { KeyedLock } from './lock.js';
 import { ChannelNameSynchronizer } from './name-sync.js';
 import { snapshotOwnerWrites, STAFF_ACCESS, ticketOverwrites, OWNER_WRITE_PERMISSIONS } from './permissions.js';
-import { initialTicketMessage, rcStaffApplicationForm, rcStaffGreeting, ticketPanel, TICKET_PANEL_VERSION } from './ui.js';
+import { initialTicketMessage, rcStaffApplicationForm, ticketGreeting, ticketPanel, TICKET_PANEL_VERSION, unbanApplicationForm } from './ui.js';
 
 export { RC_STAFF_ACCEPTED_ROLE_ID } from './catalog.js';
 
@@ -158,8 +158,8 @@ export class TicketService {
       let warning = '';
       let panelMessage = null;
       try {
-        // Le panneau reste tout en haut du salon, avant les messages propres au
-        // formulaire RC STAFF qui suivent immédiatement.
+        // Le panneau reste tout en haut du salon, avant les éventuels messages
+        // de formulaire propres à certaines catégories.
         panelMessage = await channel.send(initialTicketMessage(ticket));
         try {
           ticket.panelMessageId = panelMessage.id;
@@ -178,7 +178,7 @@ export class TicketService {
         try {
           // Les deux messages restent volontairement simples et séparés pour
           // que la personne puisse répondre directement sous le formulaire.
-          await channel.send(rcStaffGreeting(ticket));
+          await channel.send(ticketGreeting(ticket));
           await channel.send(rcStaffApplicationForm());
         } catch (error) {
           this.logger.error('Ticket RC STAFF créé, mais formulaire impossible à envoyer :', error);
@@ -195,6 +195,18 @@ export class TicketService {
               warning += ' Le panneau n’a pas pu être actualisé : utilisez /ticket-panneau.';
             }
           }
+        }
+      }
+      if (ticket.type === 'demande_unban') {
+        try {
+          // Comme pour le recrutement staff, laisser le membre répondre sous
+          // un formulaire normal, séparé du panneau de gestion.
+          await channel.send(ticketGreeting(ticket));
+          await channel.send(unbanApplicationForm());
+        } catch (error) {
+          this.logger.error('Ticket Demande UNBAN créé, mais formulaire impossible à envoyer :', error);
+          const formWarning = 'Le ticket est ouvert, mais le formulaire de demande de déban n’a pas pu être envoyé. Prévenez le staff.';
+          warning = warning ? `${warning} ${formWarning}` : formWarning;
         }
       }
       return { created: true, ticket: this.store.get(channel.id), warning };
