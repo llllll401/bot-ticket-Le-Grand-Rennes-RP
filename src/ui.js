@@ -75,7 +75,7 @@ export function publicPanel() {
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(select)], allowedMentions: { parse: [] } };
 }
 
-export function rcStaffGreeting(ticket) {
+export function ticketGreeting(ticket) {
   return {
     content: `Bonjour <@${ticket.ownerId}> !`,
     allowedMentions: { parse: [], users: [ticket.ownerId] },
@@ -145,6 +145,61 @@ Bienvenue ! Réponds sérieusement à toutes les questions. Nous recherchons des
 ━━━━━━━━━━━━━━━━━━━━
 
 👑 Bonne chance à tous ! Un entretien vocal pourra être organisé après la sélection.`,
+    allowedMentions: { parse: [] },
+  };
+}
+
+export function unbanApplicationForm() {
+  return {
+    content: `🔓 ┃ Demande deban  — Rennes RP
+
+👤 ┃ Informations
+
+Pseudo en Jeu
+
+---
+
+⚖️ ┃ Sanction
+
+Date du bannissement :
+
+Raison du bannissement :
+
+Staff responsable (si connu) :
+
+---
+
+📖 ┃ Explication
+
+Explique pourquoi tu as été banni :
+
+Reconnais-tu tes erreurs ? (Oui / Non)
+
+Si oui, lesquelles :
+
+---
+
+💬 ┃ Motivation
+
+Pourquoi devrions-nous te déban ?
+
+Que vas-tu changer à l’avenir ?
+
+---
+
+📌 ┃ Engagement
+
+Respecteras-tu les règles ? (Oui / Non)
+
+Comprends-tu que toute récidive entraînera un ban définitif ? (Oui / Non)
+
+---
+
+✔️ ┃ Décision Staff
+
+Acceptée ✅ / Refusée ❌
+
+Raison :`,
     allowedMentions: { parse: [] },
   };
 }

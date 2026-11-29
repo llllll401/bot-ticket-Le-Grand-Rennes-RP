@@ -380,6 +380,72 @@ test('un ticket RC STAFF envoie le panneau, puis le bonjour et le formulaire dan
   assert.ok(!buttons.some((button) => button.custom_id === IDS.assignmentToggle));
 });
 
+test('un ticket Demande UNBAN envoie le panneau, puis le bonjour et le formulaire de déban', async (t) => {
+  const h = harness(t);
+  const { channel } = await openTicket(h, 'demande_unban');
+  assert.equal(channel.sent.length, 3);
+  const [panel, greeting, form] = channel.sent.map((message) => message.payload);
+  assert.ok(panel.embeds?.length, 'Le panneau de gestion est envoyé avant le formulaire.');
+  assert.deepEqual(greeting, {
+    content: `Bonjour <@${OWNER}> !`,
+    allowedMentions: { parse: [], users: [OWNER] },
+  });
+  assert.equal(form.embeds, undefined);
+  assert.equal(form.components, undefined);
+  assert.deepEqual(form.allowedMentions, { parse: [] });
+  assert.equal(form.content, `🔓 ┃ Demande deban  — Rennes RP
+
+👤 ┃ Informations
+
+Pseudo en Jeu
+
+---
+
+⚖️ ┃ Sanction
+
+Date du bannissement :
+
+Raison du bannissement :
+
+Staff responsable (si connu) :
+
+---
+
+📖 ┃ Explication
+
+Explique pourquoi tu as été banni :
+
+Reconnais-tu tes erreurs ? (Oui / Non)
+
+Si oui, lesquelles :
+
+---
+
+💬 ┃ Motivation
+
+Pourquoi devrions-nous te déban ?
+
+Que vas-tu changer à l’avenir ?
+
+---
+
+📌 ┃ Engagement
+
+Respecteras-tu les règles ? (Oui / Non)
+
+Comprends-tu que toute récidive entraînera un ban définitif ? (Oui / Non)
+
+---
+
+✔️ ┃ Décision Staff
+
+Acceptée ✅ / Refusée ❌
+
+Raison :`);
+  assert.ok(form.content.length <= 2_000);
+  assert.equal(h.store.get(channel.id).status, 'waiting');
+});
+
 test('le parcours RC STAFF impose l’étude avant la décision orale et attribue le rôle après acceptation', async (t) => {
   const h = harness(t);
   const { channel } = await openTicket(h, 'rc_staff');
