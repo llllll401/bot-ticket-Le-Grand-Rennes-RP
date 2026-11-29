@@ -208,7 +208,7 @@ function interaction(guild, options = {}) {
     customId: options.customId,
     commandName: options.commandName,
     values: options.values,
-    options: { getBoolean: (name) => name === 'activer' ? (options.deletionEnabled ?? null) : null },
+    options: { getBoolean: (name) => name === 'activer' ? (options.deletionEnabled ?? options.remindersEnabled ?? null) : null },
     fields: { getTextInputValue: () => options.detail },
     deferred: false,
     replied: false,
@@ -328,7 +328,7 @@ test('serveur unique et installation du panneau protégée', async (t) => {
   assert.equal(panelChannel.sent[0].payload.components[0].toJSON().components[0].options.length, 6);
 });
 
-test('la commande de suppression automatique est strictement réservée et persistante', async (t) => {
+test('les commandes automatiques sont strictement réservées et persistantes', async (t) => {
   const h = harness(t);
   const denied = interaction(h.guild, {
     kind: 'command', commandName: 'suppression-automatique', userId: STAFF, deletionEnabled: false,
@@ -352,6 +352,29 @@ test('la commande de suppression automatique est strictement réservée et persi
   await h.handle(enabled);
   assert.match(enabled.response.content, /réactivée/);
   assert.equal(h.store.isAutomaticDeletionEnabled(), true);
+
+  const remindersDenied = interaction(h.guild, {
+    kind: 'command', commandName: 'rappels-automatiques', userId: STAFF, remindersEnabled: false,
+  });
+  await h.handle(remindersDenied);
+  assert.match(remindersDenied.response.content, /réservée/);
+  assert.equal(h.store.isAutomaticRemindersEnabled(), true);
+
+  const remindersDisabled = interaction(h.guild, {
+    kind: 'command', commandName: 'rappels-automatiques', userId: AUTOMATIC_DELETION_CONTROL_USER, remindersEnabled: false,
+  });
+  await h.handle(remindersDisabled);
+  assert.equal(remindersDisabled.response.flags, MessageFlags.Ephemeral);
+  assert.match(remindersDisabled.response.content, /rappels automatiques désactivés.*aucun rappel ni suppression automatique/i);
+  assert.equal(h.store.isAutomaticRemindersEnabled(), false);
+  assert.equal(new TicketStore(h.config.dataFile, GUILD).isAutomaticRemindersEnabled(), false);
+
+  const remindersEnabled = interaction(h.guild, {
+    kind: 'command', commandName: 'rappels-automatiques', userId: AUTOMATIC_DELETION_CONTROL_USER, remindersEnabled: true,
+  });
+  await h.handle(remindersEnabled);
+  assert.match(remindersEnabled.response.content, /rappels automatiques réactivés/i);
+  assert.equal(h.store.isAutomaticRemindersEnabled(), true);
 });
 
 test('un ticket RC STAFF envoie le panneau, puis le bonjour et le formulaire dans deux messages normaux', async (t) => {

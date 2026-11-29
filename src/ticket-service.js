@@ -630,6 +630,7 @@ export class TicketService {
   }
 
   async #sendInactivityReminder(channel, ticket) {
+    if (!this.store.isAutomaticRemindersEnabled()) return {};
     const activityAt = ticket.lastActivityAt ?? ticket.createdAt;
     const attemptedAt = new Date(this.clock()).toISOString();
     const previous = ticket.inactivityReminder;
@@ -639,6 +640,10 @@ export class TicketService {
     // Journaliser avant l'envoi : une réponse incertaine ne peut jamais
     // déclencher la suppression tant qu'un rappel n'est pas confirmé.
     ticket = this.store.save({ ...ticket, inactivityReminder: pending });
+    if (!this.store.isAutomaticRemindersEnabled()) {
+      this.store.save({ ...ticket, inactivityReminder: null });
+      return {};
+    }
     const automaticDeletionEnabled = this.store.isAutomaticDeletionEnabled();
     const content = automaticDeletionEnabled
       ? `⏰ <@${ticket.ownerId}>, ce ticket est inactif depuis 2 h. Répondez dans ce salon principal (pas dans un fil). Sans nouveau message d’un membre dans les 2 h, le salon et tous ses messages seront définitivement supprimés, sans transcription.`
@@ -662,9 +667,11 @@ export class TicketService {
 
   async checkInactivity(guild, channelId) {
     this.#assertGuild(guild);
+    if (!this.store.isAutomaticRemindersEnabled()) return {};
     const original = this.store.get(channelId);
     if (!original || inactivityDueAt(original) > this.clock() || this.stopped) return {};
     return this.locks.run(slot(original.ownerId), async () => {
+      if (!this.store.isAutomaticRemindersEnabled()) return {};
       let ticket = this.store.get(channelId);
       if (!ticket || this.stopped) return {};
       ticket = this.#flushPendingActivity(ticket);
@@ -677,7 +684,7 @@ export class TicketService {
       const latest = await latestHumanMessageSince(channel, Date.parse(ticket.lastActivityAt ?? ticket.createdAt));
       if (latest) ticket = this.#saveActivity(ticket, latest.createdTimestamp);
       ticket = this.#flushPendingActivity(ticket);
-      if (this.stopped || inactivityDueAt(ticket) > this.clock()) return {};
+      if (!this.store.isAutomaticRemindersEnabled() || this.stopped || inactivityDueAt(ticket) > this.clock()) return {};
       if (ticket.inactivityReminder?.state === 'sent' && !this.store.isAutomaticDeletionEnabled()) {
         // La suppression est désactivée : l’échéance d’une suppression devient
         // une nouvelle échéance de rappel, sans exiger Gérer les salons.
@@ -709,7 +716,7 @@ export class TicketService {
         const latestAgain = await latestHumanMessageSince(channel, Date.parse(ticket.lastActivityAt ?? ticket.createdAt));
         if (latestAgain) ticket = this.#saveActivity(ticket, latestAgain.createdTimestamp);
         ticket = this.#flushPendingActivity(ticket);
-        if (this.stopped || inactivityDueAt(ticket) > this.clock()) return {};
+        if (!this.store.isAutomaticRemindersEnabled() || this.stopped || inactivityDueAt(ticket) > this.clock()) return {};
         if (ticket.inactivityReminder?.state === 'sent') {
           if (this.store.isAutomaticDeletionEnabled()) {
             await this.#deleteConfirmed(guild, ticket, channel, this.botUserId, { automatic: true });
@@ -722,7 +729,7 @@ export class TicketService {
       }
       await this.#ensureInactivityPermissions(guild, channel);
       ticket = this.#flushPendingActivity(ticket);
-      if (this.stopped || inactivityDueAt(ticket) > this.clock()) return {};
+      if (!this.store.isAutomaticRemindersEnabled() || this.stopped || inactivityDueAt(ticket) > this.clock()) return {};
       return this.#sendInactivityReminder(channel, ticket);
     });
   }

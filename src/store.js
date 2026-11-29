@@ -94,6 +94,7 @@ function validateData(data, guildId) {
   if (!data || data.version !== 1 || !isId(data.guildId)
     || !Number.isSafeInteger(data.nextNumber) || data.nextNumber < 1
     || (data.automaticDeletionEnabled != null && typeof data.automaticDeletionEnabled !== 'boolean')
+    || (data.automaticRemindersEnabled != null && typeof data.automaticRemindersEnabled !== 'boolean')
     || !data.tickets || typeof data.tickets !== 'object' || Array.isArray(data.tickets)) {
     throw new Error('Format du fichier de tickets invalide.');
   }
@@ -149,7 +150,10 @@ export class TicketStore {
         throw new Error(`Impossible de lire ${file} : ${error.message}`, { cause: error });
       }
     } else {
-      this.#data = { version: 1, guildId, nextNumber: 1, automaticDeletionEnabled: true, tickets: {} };
+      this.#data = {
+        version: 1, guildId, nextNumber: 1,
+        automaticDeletionEnabled: true, automaticRemindersEnabled: true, tickets: {},
+      };
       this.#persist(this.#data);
     }
   }
@@ -189,6 +193,26 @@ export class TicketStore {
     // encore le réglage, dès qu’un utilisateur le confirme explicitement.
     if (this.#data.automaticDeletionEnabled === enabled) return enabled;
     this.#commit({ ...this.#data, automaticDeletionEnabled: enabled });
+    return enabled;
+  }
+
+  isAutomaticRemindersEnabled() {
+    // Les anciens registres n’avaient pas ce réglage : ils conservent les
+    // rappels et suppressions automatiques historiques.
+    return this.#data.automaticRemindersEnabled !== false;
+  }
+
+  setAutomaticRemindersEnabled(enabled) {
+    if (typeof enabled !== 'boolean') throw new Error('Le réglage de rappels automatiques doit être booléen.');
+    if (this.#data.automaticRemindersEnabled === enabled) return enabled;
+    // Désactiver les rappels annule aussi les avertissements en attente : un
+    // ticket ne sera jamais supprimé sur la base d’un rappel antérieur une fois
+    // les rappels réactivés.
+    const tickets = enabled
+      ? this.#data.tickets
+      : Object.fromEntries(Object.entries(this.#data.tickets)
+        .map(([channelId, ticket]) => [channelId, { ...ticket, inactivityReminder: null }]));
+    this.#commit({ ...this.#data, automaticRemindersEnabled: enabled, tickets });
     return enabled;
   }
 
