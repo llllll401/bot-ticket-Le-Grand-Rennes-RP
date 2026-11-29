@@ -197,6 +197,26 @@ test('la désactivation de la suppression remplace chaque échéance par un nouv
   assert.equal(h.channel.sent.length, 3);
 });
 
+test('la désactivation des rappels suspend aussi les suppressions et annule les avertissements en attente', async (t) => {
+  const h = harness(t);
+  h.clock.now = BASE + WARNING_DELAY;
+  assert.deepEqual(await h.service.checkInactivity(h.guild, CHANNEL), { reminded: true });
+  assert.equal(h.store.get(CHANNEL).inactivityReminder.state, 'sent');
+
+  h.store.setAutomaticRemindersEnabled(false);
+  assert.equal(h.store.isAutomaticRemindersEnabled(), false);
+  assert.equal(h.store.get(CHANNEL).inactivityReminder, null);
+  h.clock.now += DELETE_DELAY;
+  assert.deepEqual(await h.service.checkInactivity(h.guild, CHANNEL), {});
+  assert.equal(h.channel.sent.length, 1);
+  assert.equal(h.channel.deleted, undefined);
+
+  h.store.setAutomaticRemindersEnabled(true);
+  assert.deepEqual(await h.service.checkInactivity(h.guild, CHANNEL), { reminded: true });
+  assert.equal(h.channel.sent.length, 2);
+  assert.equal(h.channel.deleted, undefined);
+});
+
 test('tout message humain du salon remet le délai à zéro, mais pas les bots ni les webhooks', async (t) => {
   const h = harness(t);
   const first = BASE + WARNING_DELAY - 60 * 60 * 1000;

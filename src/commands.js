@@ -25,6 +25,13 @@ export const commands = [
       .setDescription('Désactivez pour envoyer des rappels répétés à la place des suppressions.')
       .setRequired(true)),
   new SlashCommandBuilder()
+    .setName('rappels-automatiques')
+    .setDescription('Activer ou désactiver les rappels automatiques des tickets inactifs.')
+    .addBooleanOption((option) => option
+      .setName('activer')
+      .setDescription('Désactivez pour suspendre les rappels et les suppressions automatiques.')
+      .setRequired(true)),
+  new SlashCommandBuilder()
     .setName('tickets')
     .setDescription('Consulter les tickets accessibles à votre équipe.')
     .addStringOption((option) => option
