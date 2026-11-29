@@ -2,6 +2,7 @@ import { Client, Events, GatewayIntentBits } from 'discord.js';
 import { commands } from './commands.js';
 import { loadConfigFile } from './config.js';
 import { createInteractionHandler } from './interactions.js';
+import { leaveUnauthorizedGuild, leaveUnauthorizedGuilds } from './guild-access.js';
 import { InactivityMonitor } from './inactivity.js';
 import { rejectChannelRenameRateLimit } from './name-sync.js';
 import { validateGuildConfiguration } from './permissions.js';
@@ -22,6 +23,10 @@ async function main() {
   let inactivityMonitor = null;
 
   client.on(Events.Error, (error) => console.error('Erreur du client Discord :', error));
+  client.on(Events.GuildCreate, (guild) => {
+    // Quitte immédiatement un serveur ajouté après l’initialisation du bot.
+    void leaveUnauthorizedGuild(guild, config.guildId);
+  });
   client.on(Events.InteractionCreate, (interaction) => {
     if (handleInteraction) void handleInteraction(interaction);
   });
@@ -34,6 +39,8 @@ async function main() {
 
   client.once(Events.ClientReady, async (readyClient) => {
     try {
+      // Couvre les serveurs auxquels le bot appartenait déjà avant ce démarrage.
+      await leaveUnauthorizedGuilds(readyClient.guilds.cache.values(), config.guildId);
       const guild = await readyClient.guilds.fetch(config.guildId);
       await validateGuildConfiguration(guild, config);
       service = new TicketService({ config, store, botUserId: readyClient.user.id });
