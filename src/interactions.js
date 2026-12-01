@@ -341,6 +341,17 @@ export function createInteractionHandler({ config, service, logger = console }) 
             ? '✅ Rappels automatiques réactivés : le suivi de l’inactivité reprend avec un nouveau délai avant tout rappel ou suppression.'
             : '✅ Rappels automatiques désactivés : aucun rappel ni suppression automatique ne sera envoyé. Les avertissements déjà en attente sont annulés.';
           await interaction.reply({ content, ...ephemeral });
+        } else if (interaction.commandName === 'recrutement-staff') {
+          if (interaction.user.id !== AUTOMATIC_DELETION_CONTROL_USER_ID) {
+            throw new UserError('Cette commande est réservée à son utilisateur autorisé.');
+          }
+          const enabled = interaction.options.getBoolean('activer', true);
+          if (typeof enabled !== 'boolean') throw new UserError('Choisissez si le recrutement staff doit être activé.');
+          service.store.setRcStaffRecruitmentEnabled(enabled);
+          const content = enabled
+            ? '✅ Recrutement staff réactivé : les nouveaux tickets RC STAFF peuvent de nouveau être créés.'
+            : '✅ Recrutement staff désactivé : aucun nouveau ticket RC STAFF ne peut être créé.';
+          await interaction.reply({ content, ...ephemeral });
         } else if (interaction.commandName === 'ticket-panneau') {
           const ticket = service.requireTicket(interaction.channelId);
           ensureStaff(interaction, ticket, config);

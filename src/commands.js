@@ -32,6 +32,13 @@ export const commands = [
       .setDescription('Désactivez pour suspendre les rappels et les suppressions automatiques.')
       .setRequired(true)),
   new SlashCommandBuilder()
+    .setName('recrutement-staff')
+    .setDescription('Ouvrir ou fermer la création des tickets de recrutement staff.')
+    .addBooleanOption((option) => option
+      .setName('activer')
+      .setDescription('Désactivez pour empêcher la création de nouveaux tickets RC STAFF.')
+      .setRequired(true)),
+  new SlashCommandBuilder()
     .setName('tickets')
     .setDescription('Consulter les tickets accessibles à votre équipe.')
     .addStringOption((option) => option
