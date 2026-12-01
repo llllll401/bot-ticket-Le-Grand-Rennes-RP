@@ -112,6 +112,12 @@ export class TicketService {
         throw new UserError('Un changement de catégorie pour l’un de vos tickets est en cours. Prévenez l’équipe avant de réessayer.');
       }
       if (existing) return { created: false, ticket: existing };
+      // Vérifier après les opérations asynchrones sous le verrou : une fermeture
+      // du recrutement qui survient pendant la recherche d’un ticket existant
+      // ne doit jamais laisser créer un nouveau ticket RC STAFF.
+      if (typeKey === 'rc_staff' && !this.store.isRcStaffRecruitmentEnabled()) {
+        throw new UserError('Le recrutement staff est actuellement fermé. La création de tickets RC STAFF est désactivée.');
+      }
 
       const createdAt = now();
       let ticket = {

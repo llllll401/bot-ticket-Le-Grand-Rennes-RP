@@ -95,6 +95,7 @@ function validateData(data, guildId) {
     || !Number.isSafeInteger(data.nextNumber) || data.nextNumber < 1
     || (data.automaticDeletionEnabled != null && typeof data.automaticDeletionEnabled !== 'boolean')
     || (data.automaticRemindersEnabled != null && typeof data.automaticRemindersEnabled !== 'boolean')
+    || (data.rcStaffRecruitmentEnabled != null && typeof data.rcStaffRecruitmentEnabled !== 'boolean')
     || !data.tickets || typeof data.tickets !== 'object' || Array.isArray(data.tickets)) {
     throw new Error('Format du fichier de tickets invalide.');
   }
@@ -152,7 +153,7 @@ export class TicketStore {
     } else {
       this.#data = {
         version: 1, guildId, nextNumber: 1,
-        automaticDeletionEnabled: true, automaticRemindersEnabled: true, tickets: {},
+        automaticDeletionEnabled: true, automaticRemindersEnabled: true, rcStaffRecruitmentEnabled: true, tickets: {},
       };
       this.#persist(this.#data);
     }
@@ -213,6 +214,19 @@ export class TicketStore {
       : Object.fromEntries(Object.entries(this.#data.tickets)
         .map(([channelId, ticket]) => [channelId, { ...ticket, inactivityReminder: null }]));
     this.#commit({ ...this.#data, automaticRemindersEnabled: enabled, tickets });
+    return enabled;
+  }
+
+  isRcStaffRecruitmentEnabled() {
+    // Les anciens registres n’avaient pas ce réglage : le recrutement staff
+    // reste donc ouvert, comme avant l’ajout de cette commande.
+    return this.#data.rcStaffRecruitmentEnabled !== false;
+  }
+
+  setRcStaffRecruitmentEnabled(enabled) {
+    if (typeof enabled !== 'boolean') throw new Error('Le réglage de recrutement staff doit être booléen.');
+    if (this.#data.rcStaffRecruitmentEnabled === enabled) return enabled;
+    this.#commit({ ...this.#data, rcStaffRecruitmentEnabled: enabled });
     return enabled;
   }
 

@@ -208,7 +208,9 @@ function interaction(guild, options = {}) {
     customId: options.customId,
     commandName: options.commandName,
     values: options.values,
-    options: { getBoolean: (name) => name === 'activer' ? (options.deletionEnabled ?? options.remindersEnabled ?? null) : null },
+    options: { getBoolean: (name) => name === 'activer'
+      ? (options.deletionEnabled ?? options.remindersEnabled ?? options.recruitmentEnabled ?? null)
+      : null },
     fields: { getTextInputValue: () => options.detail },
     deferred: false,
     replied: false,
@@ -328,7 +330,7 @@ test('serveur unique et installation du panneau protégée', async (t) => {
   assert.equal(panelChannel.sent[0].payload.components[0].toJSON().components[0].options.length, 6);
 });
 
-test('les commandes automatiques sont strictement réservées et persistantes', async (t) => {
+test('les commandes de contrôle sont strictement réservées et persistantes', async (t) => {
   const h = harness(t);
   const denied = interaction(h.guild, {
     kind: 'command', commandName: 'suppression-automatique', userId: STAFF, deletionEnabled: false,
@@ -375,6 +377,29 @@ test('les commandes automatiques sont strictement réservées et persistantes', 
   await h.handle(remindersEnabled);
   assert.match(remindersEnabled.response.content, /rappels automatiques réactivés/i);
   assert.equal(h.store.isAutomaticRemindersEnabled(), true);
+
+  const recruitmentDenied = interaction(h.guild, {
+    kind: 'command', commandName: 'recrutement-staff', userId: STAFF, recruitmentEnabled: false,
+  });
+  await h.handle(recruitmentDenied);
+  assert.match(recruitmentDenied.response.content, /réservée/);
+  assert.equal(h.store.isRcStaffRecruitmentEnabled(), true);
+
+  const recruitmentDisabled = interaction(h.guild, {
+    kind: 'command', commandName: 'recrutement-staff', userId: AUTOMATIC_DELETION_CONTROL_USER, recruitmentEnabled: false,
+  });
+  await h.handle(recruitmentDisabled);
+  assert.equal(recruitmentDisabled.response.flags, MessageFlags.Ephemeral);
+  assert.match(recruitmentDisabled.response.content, /recrutement staff désactivé.*aucun nouveau ticket rc staff/i);
+  assert.equal(h.store.isRcStaffRecruitmentEnabled(), false);
+  assert.equal(new TicketStore(h.config.dataFile, GUILD).isRcStaffRecruitmentEnabled(), false);
+
+  const recruitmentEnabled = interaction(h.guild, {
+    kind: 'command', commandName: 'recrutement-staff', userId: AUTOMATIC_DELETION_CONTROL_USER, recruitmentEnabled: true,
+  });
+  await h.handle(recruitmentEnabled);
+  assert.match(recruitmentEnabled.response.content, /recrutement staff réactivé/i);
+  assert.equal(h.store.isRcStaffRecruitmentEnabled(), true);
 });
 
 test('un ticket RC STAFF envoie le panneau, puis le bonjour et le formulaire dans deux messages normaux', async (t) => {
@@ -401,6 +426,25 @@ test('un ticket RC STAFF envoie le panneau, puis le bonjour et le formulaire dan
   assert.ok(buttons.some((button) => button.custom_id === IDS.rcStaffReview));
   assert.ok(!buttons.some((button) => button.custom_id === IDS.rcStaffOralAccepted));
   assert.ok(!buttons.some((button) => button.custom_id === IDS.assignmentToggle));
+});
+
+test('fermer le recrutement staff bloque seulement les nouveaux tickets RC STAFF', async (t) => {
+  const h = harness(t);
+  h.store.setRcStaffRecruitmentEnabled(false);
+
+  const blocked = await openTicket(h, 'rc_staff');
+  assert.match(blocked.item.response.content, /recrutement staff est actuellement fermé/i);
+  assert.equal(blocked.ticket, null);
+  assert.equal(h.guild.createCount, 0);
+
+  const otherType = await openTicket(h, 'plainte');
+  assert.ok(otherType.ticket);
+  assert.equal(h.guild.createCount, 1);
+
+  h.store.setRcStaffRecruitmentEnabled(true);
+  const reopened = await openTicket(h, 'rc_staff');
+  assert.ok(reopened.ticket);
+  assert.equal(h.guild.createCount, 2);
 });
 
 test('un ticket Demande UNBAN envoie le panneau, puis le bonjour et le formulaire de déban', async (t) => {
