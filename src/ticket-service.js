@@ -343,7 +343,23 @@ export class TicketService {
   async resolveAndRequestOwnerClose(guild, channelId, actorId, { expectedCategory, authorize } = {}) {
     return this.#withTicket(guild, channelId, async (ticket, channel) => {
       if (ticket.status === 'closed') throw new UserError('Ce ticket est fermé. Rouvrez-le avant de le traiter.');
-      if (ticket.resolutionCloseRequest) return { ticket, alreadyRequested: true, warning: '' };
+      if (ticket.resolutionCloseRequest) {
+        // Le message peut avoir été supprimé, ou le bot peut avoir perdu le
+        // droit de le consulter. Dans ce cas, ne pas laisser son ancien ID
+        // bloquer le traitement : !resolve recrée une demande utilisable.
+        let confirmation = null;
+        try {
+          confirmation = await channel.messages.fetch(ticket.resolutionCloseRequest.messageId);
+        } catch (error) {
+          if (!isUnknownMessage(error)) {
+            this.logger.warn?.('Impossible de relire la demande de fermeture existante ; elle sera recréée :', error);
+          }
+        }
+        if (confirmation?.id === ticket.resolutionCloseRequest.messageId) {
+          return { ticket, alreadyRequested: true, warning: '' };
+        }
+        ticket = this.store.save({ ...ticket, resolutionCloseRequest: null });
+      }
 
       let resolved = ticket;
       let warning = '';
@@ -383,20 +399,22 @@ export class TicketService {
     }, { expectedCategory, authorize });
   }
 
-  async answerResolutionCloseRequest(guild, channelId, messageId, ownerId, close) {
+  async answerResolutionCloseRequest(guild, channelId, messageId, actorId, close) {
     if (typeof close !== 'boolean') throw new Error('La réponse de fermeture doit être booléenne.');
     return this.#withTicket(guild, channelId, async (ticket, channel) => {
       const request = ticket.resolutionCloseRequest;
       if (!request || request.messageId !== messageId) {
         throw new UserError('Cette demande de fermeture a expiré ou a déjà été traitée.');
       }
-      if (ticket.ownerId !== ownerId) throw new UserError('Seul le créateur du ticket peut répondre à cette demande.');
+      // Confirmer la fermeture reste réservé au créateur, mais toute personne
+      // qui voit le ticket peut l’annuler et le laisser continuer.
       if (!close) {
         return { ticket: this.store.save({ ...ticket, resolutionCloseRequest: null }), closed: false };
       }
+      if (ticket.ownerId !== actorId) throw new UserError('Seul le créateur du ticket peut confirmer sa fermeture.');
       return {
-        ...(await this.#deleteConfirmed(guild, ticket, channel, ownerId, {
-          reason: `Fermé par le propriétaire du ticket #${ticketNumber(ticket.number)} (${ownerId})`,
+        ...(await this.#deleteConfirmed(guild, ticket, channel, actorId, {
+          reason: `Fermé par le propriétaire du ticket #${ticketNumber(ticket.number)} (${actorId})`,
         })),
         closed: true,
       };

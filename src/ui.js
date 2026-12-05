@@ -105,7 +105,7 @@ export function resolveOwnerCloseConfirmation(ticket) {
 
 export function resolveOwnerCloseDeclined() {
   return {
-    content: '✅ Le créateur a choisi de continuer le ticket. Le ticket reste ouvert.',
+    content: '✅ La fermeture a été annulée. Le ticket continue et reste ouvert.',
     embeds: [], components: [], allowedMentions: { parse: [] },
   };
 }
