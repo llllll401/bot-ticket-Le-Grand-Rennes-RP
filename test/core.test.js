@@ -13,7 +13,7 @@ import { rejectChannelRenameRateLimit } from '../src/name-sync.js';
 import { REQUIRED_BOT_PERMISSIONS, ticketOverwrites, validateGuildConfiguration } from '../src/permissions.js';
 import { registerGuildCommands } from '../src/register.js';
 import { TicketStore } from '../src/store.js';
-import { categoryConfirmation, dossierCategory, dossierMenu, dossierPriority, dossierRoleSelector, IDS, internalNoteModal, internalNotesPage, publicPanel, roleMessageModal, ticketPanel } from '../src/ui.js';
+import { categoryConfirmation, dossierCategory, dossierMenu, dossierPriority, dossierRoleSelector, IDS, internalNoteModal, internalNotesPage, publicPanel, resolveOwnerCloseConfirmation, roleMessageModal, ticketPanel } from '../src/ui.js';
 
 const GUILD = '100000000000000001';
 const OTHER_GUILD = '100000000000000002';
@@ -158,6 +158,12 @@ test('les commandes et les panneaux sont sérialisables pour Discord', () => {
   const overview = commands.find((command) => command.toJSON().name === 'tickets').toJSON();
   assert.deepEqual(overview.options.map((option) => option.name), ['statut', 'categorie', 'responsable', 'mes_tickets', 'sans_responsable', 'priorite']);
   const button = (panel, id) => panel.components.flatMap((row) => row.toJSON().components).find((item) => item.custom_id === id);
+  const closeConfirmation = resolveOwnerCloseConfirmation(record());
+  assert.equal(closeConfirmation.content, `<@${OWNER}>`);
+  assert.deepEqual(closeConfirmation.allowedMentions, { parse: [], users: [OWNER] });
+  assert.deepEqual(closeConfirmation.components[0].toJSON().components.map((item) => item.custom_id), [
+    IDS.resolveOwnerCloseYes, IDS.resolveOwnerCloseNo,
+  ]);
   const open = ticketPanel(record());
   assert.equal(open.embeds[0].toJSON().fields[1].value, '🔴 En attente');
   const assignment = open.components[0].toJSON().components.find((item) => item.custom_id.startsWith(IDS.assignmentToggle));

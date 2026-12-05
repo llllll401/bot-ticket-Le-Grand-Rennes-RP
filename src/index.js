@@ -1,7 +1,7 @@
 import { Client, Events, GatewayIntentBits } from 'discord.js';
 import { commands } from './commands.js';
 import { loadConfigFile } from './config.js';
-import { createInteractionHandler } from './interactions.js';
+import { createInteractionHandler, createMessageHandler } from './interactions.js';
 import { leaveUnauthorizedGuild, leaveUnauthorizedGuilds } from './guild-access.js';
 import { InactivityMonitor } from './inactivity.js';
 import { rejectChannelRenameRateLimit } from './name-sync.js';
@@ -13,13 +13,15 @@ import { TicketService } from './ticket-service.js';
 async function main() {
   const config = loadConfigFile();
   const store = new TicketStore(config.dataFile, config.guildId);
-  // Aucun intent privilégié ni accès au contenu des messages n'est nécessaire.
+  // L’intent privilégié Message Content sert uniquement à reconnaître la
+  // commande staff !resolve, sans enregistrer le contenu des conversations.
   const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages],
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
     rest: { rejectOnRateLimit: rejectChannelRenameRateLimit },
   });
   let service = null;
   let handleInteraction = null;
+  let handleMessage = null;
   let inactivityMonitor = null;
 
   client.on(Events.Error, (error) => console.error('Erreur du client Discord :', error));
@@ -34,7 +36,10 @@ async function main() {
     if (service) void service.channelDeleted(channel).catch((error) => console.error('Erreur lors du suivi d’un salon supprimé :', error));
   });
   client.on(Events.MessageCreate, (message) => {
-    if (service) void service.recordMessageActivity(message).catch((error) => console.error('Erreur lors du suivi de l’activité d’un ticket :', error));
+    if (service) {
+      void service.recordMessageActivity(message).catch((error) => console.error('Erreur lors du suivi de l’activité d’un ticket :', error));
+      if (handleMessage) void handleMessage(message);
+    }
   });
 
   client.once(Events.ClientReady, async (readyClient) => {
@@ -51,6 +56,7 @@ async function main() {
       service.resumePendingRenames(guild);
       await registerGuildCommands(guild, commands);
       handleInteraction = createInteractionHandler({ config, service });
+      handleMessage = createMessageHandler({ config, service });
       inactivityMonitor = new InactivityMonitor({ guild, service });
       inactivityMonitor.start();
       void service.reconcileMissingChannels(guild)
