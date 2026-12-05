@@ -225,7 +225,7 @@ function interaction(guild, options = {}) {
     isModalSubmit: () => kind === 'modal',
     async reply(payload) { this.replied = true; this.response = payload; },
     async deferReply(payload) { this.deferred = true; this.deferOptions = payload; },
-    async editReply(payload) { this.response = { ...this.response, ...payload }; },
+    async editReply(payload) { this.response = { ...this.deferOptions, ...this.response, ...payload }; },
     async deferUpdate() { this.deferred = true; },
     async update(payload) {
       this.replied = true;
@@ -662,6 +662,18 @@ test('un refus oral n’attribue pas le rôle RC STAFF et une erreur d’attribu
   assert.match(failed.response.content, /Impossible d’ajouter le rôle RC STAFF/);
   assert.equal(h.store.get(accepted.channel.id).status, 'review');
   assert.equal(h.guild.memberMap.get(secondOwner).roles.cache.has(RC_STAFF_ACCEPTED_ROLE_ID), false);
+
+  const missingOwner = '110000000000000098';
+  const missing = await openTicket(h, 'rc_staff', missingOwner);
+  await press(h, missing.channel, IDS.rcStaffReview, staffAccess);
+  const fetchMember = h.guild.members.fetch;
+  h.guild.members.fetch = async ({ user, ...options }) => {
+    if (user === missingOwner) throw apiError(10007);
+    return fetchMember({ user, ...options });
+  };
+  const unavailable = await press(h, missing.channel, IDS.rcStaffOralAccepted, staffAccess);
+  assert.match(unavailable.response.content, /créateur ne fait plus partie du serveur/);
+  assert.equal(h.store.get(missing.channel.id).status, 'review');
 });
 
 test('les ouvertures simultanées ne créent qu’un salon privé par utilisateur et par type', async (t) => {
