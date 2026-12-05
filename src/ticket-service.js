@@ -7,7 +7,10 @@ import { inactivityDueAt, latestHumanMessageSince } from './inactivity.js';
 import { KeyedLock } from './lock.js';
 import { ChannelNameSynchronizer } from './name-sync.js';
 import { snapshotOwnerWrites, STAFF_ACCESS, ticketOverwrites, OWNER_WRITE_PERMISSIONS } from './permissions.js';
-import { initialTicketMessage, rcStaffApplicationForm, ticketGreeting, ticketPanel, TICKET_PANEL_VERSION, unbanApplicationForm } from './ui.js';
+import {
+  initialTicketMessage, rcStaffApplicationForm, resolveOwnerCloseConfirmation, resolveOwnerCloseUnavailable,
+  ticketGreeting, ticketPanel, TICKET_PANEL_VERSION, unbanApplicationForm,
+} from './ui.js';
 
 export { RC_STAFF_ACCEPTED_ROLE_ID } from './catalog.js';
 
@@ -126,7 +129,7 @@ export class TicketService {
         status: typeKey === 'rc_staff' ? 'form_sent' : 'waiting', assignedTo: null, assignmentRevision: 0, categoryRevision: 0, progressDetail: null, urgent: false,
         staffRoleIds: [...this.config.staffRolesByType[typeKey]], roleSyncPending: null, internalNotes: [],
         pendingTransition: null, pendingDeletion: null, pendingReclassification: null,
-        lastActivityAt: createdAt, inactivityReminder: null,
+        lastActivityAt: createdAt, inactivityReminder: null, resolutionCloseRequest: null,
         renamePending: false, panelMessageId: null, panelVersion: null,
         createdAt, updatedAt: createdAt, closedAt: null, closedBy: null, closedPermissions: null,
         deletedAt: null, deletedBy: null, deletionRequestedAt: null,
@@ -326,9 +329,78 @@ export class TicketService {
         return { ticket, warning: '', unchanged: true };
       }
       const assignmentRevision = (ticket.assignmentRevision ?? 0) + Number(ticket.assignedTo !== assignedTo);
-      const next = { ...ticket, status, progressDetail, assignedTo, assignmentRevision, updatedAt: now() };
+      // Reprendre le traitement annule une demande de fermeture précédente :
+      // ses boutons, éventuellement encore visibles, ne pourront plus fermer le ticket.
+      const resolutionCloseRequest = status === 'resolved' ? ticket.resolutionCloseRequest : null;
+      const next = {
+        ...ticket, status, progressDetail, assignedTo, assignmentRevision,
+        resolutionCloseRequest, updatedAt: now(),
+      };
       return this.#commitTransition(guild, channel, ticket, next, actorId);
     }, { expectedCategory, authorize });
+  }
+
+  async resolveAndRequestOwnerClose(guild, channelId, actorId, { expectedCategory, authorize } = {}) {
+    return this.#withTicket(guild, channelId, async (ticket, channel) => {
+      if (ticket.status === 'closed') throw new UserError('Ce ticket est fermé. Rouvrez-le avant de le traiter.');
+      if (ticket.resolutionCloseRequest) return { ticket, alreadyRequested: true, warning: '' };
+
+      let resolved = ticket;
+      let warning = '';
+      if (ticket.status !== 'resolved') {
+        const assignedTo = ticket.assignedTo || actorId;
+        const next = {
+          ...ticket, status: 'resolved', progressDetail: null, assignedTo,
+          assignmentRevision: (ticket.assignmentRevision ?? 0) + Number(ticket.assignedTo !== assignedTo),
+          resolutionCloseRequest: null, updatedAt: now(),
+        };
+        const transition = await this.#commitTransition(guild, channel, ticket, next, actorId);
+        resolved = transition.ticket;
+        warning = transition.warning;
+      }
+
+      let message;
+      try {
+        message = await channel.send(resolveOwnerCloseConfirmation(resolved));
+      } catch (error) {
+        this.logger.error('Ticket traité, mais demande de fermeture impossible à envoyer :', error);
+        throw new UserError('Le ticket est traité, mais la demande de fermeture n’a pas pu être envoyée au créateur.');
+      }
+      try {
+        const saved = this.store.save({
+          ...resolved,
+          resolutionCloseRequest: { messageId: message.id, requestedBy: actorId, requestedAt: now() },
+        });
+        return { ticket: saved, warning, alreadyRequested: false };
+      } catch (error) {
+        // Un message dont l’identifiant n’est pas enregistré ne doit jamais
+        // permettre de fermer un ticket. Retirer immédiatement ses boutons.
+        this.logger.error('Demande de fermeture envoyée, mais impossible à enregistrer :', error);
+        try { await message.edit(resolveOwnerCloseUnavailable()); }
+        catch (editError) { this.logger.error('Impossible de désactiver une demande de fermeture non enregistrée :', editError); }
+        throw new UserError('Le ticket est traité, mais la demande de fermeture n’a pas pu être enregistrée. Relancez `!resolve`.');
+      }
+    }, { expectedCategory, authorize });
+  }
+
+  async answerResolutionCloseRequest(guild, channelId, messageId, ownerId, close) {
+    if (typeof close !== 'boolean') throw new Error('La réponse de fermeture doit être booléenne.');
+    return this.#withTicket(guild, channelId, async (ticket, channel) => {
+      const request = ticket.resolutionCloseRequest;
+      if (!request || request.messageId !== messageId) {
+        throw new UserError('Cette demande de fermeture a expiré ou a déjà été traitée.');
+      }
+      if (ticket.ownerId !== ownerId) throw new UserError('Seul le créateur du ticket peut répondre à cette demande.');
+      if (!close) {
+        return { ticket: this.store.save({ ...ticket, resolutionCloseRequest: null }), closed: false };
+      }
+      return {
+        ...(await this.#deleteConfirmed(guild, ticket, channel, ownerId, {
+          reason: `Fermé par le propriétaire du ticket #${ticketNumber(ticket.number)} (${ownerId})`,
+        })),
+        closed: true,
+      };
+    }, { restoreTransition: false, allowPendingReclassification: true });
   }
 
   async setRcStaffStatus(guild, channelId, status, actorId, { expectedCategory, authorize } = {}) {
@@ -371,7 +443,7 @@ export class TicketService {
       }
 
       const next = {
-        ...ticket, status, progressDetail: null, updatedAt: now(),
+        ...ticket, status, progressDetail: null, resolutionCloseRequest: null, updatedAt: now(),
       };
       try {
         const result = await this.#commitTransition(guild, channel, ticket, next, actorId);
@@ -476,7 +548,7 @@ export class TicketService {
     });
     const next = this.store.save({
       ...ticket, type: targetType, categoryRevision: (ticket.categoryRevision ?? 0) + 1,
-      status: 'waiting', assignedTo: null, progressDetail: null,
+      status: 'waiting', assignedTo: null, progressDetail: null, resolutionCloseRequest: null,
       assignmentRevision: (ticket.assignmentRevision ?? 0) + Number(ticket.assignedTo !== null),
       staffRoleIds: [...desired], roleSyncPending: null, pendingReclassification: null,
       renamePending: true, updatedAt: now(),
@@ -740,16 +812,16 @@ export class TicketService {
     });
   }
 
-  async #deleteConfirmed(guild, ticket, channel, actorId, { automatic = false } = {}) {
+  async #deleteConfirmed(guild, ticket, channel, actorId, { automatic = false, reason: explicitReason = null } = {}) {
     // Conserver l'intention AVANT l'appel Discord. Après une interruption, on
     // vérifie l'existence du salon au lieu de le supprimer sans confirmation.
     const pending = this.store.save({ ...ticket, pendingDeletion: { actorId, requestedAt: now() } });
     // Ne pas retirer un renommage encore en vol tant que la suppression peut
     // échouer : cela permet de le reprendre sans lancer deux PATCH concurrents.
     try {
-      const reason = automatic
+      const reason = explicitReason ?? (automatic
         ? `Fermeture automatique du ticket #${ticketNumber(ticket.number)} après inactivité`
-        : `Fermeture du ticket #${ticketNumber(ticket.number)} par ${actorId}`;
+        : `Fermeture du ticket #${ticketNumber(ticket.number)} par ${actorId}`);
       await channel.delete(reason);
     } catch (error) {
       if (!isUnknownChannel(error)) {

@@ -7,7 +7,8 @@ import { isOverviewButton, overviewQueryFromOptions, parseOverviewButton, render
 import { canManageServer, isStaff } from './permissions.js';
 import {
   categoryConfirmation, confirmationRow, dossierCategory, dossierMenu, dossierPriority, dossierRoleSelector,
-  IDS, internalNoteModal, internalNotesPage, progressModal, publicPanel, roleMessageModal, takeoverRow,
+  IDS, internalNoteModal, internalNotesPage, progressModal, publicPanel, resolveOwnerCloseDeclined,
+  roleMessageModal, takeoverRow,
 } from './ui.js';
 
 const ephemeral = { flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } };
@@ -112,6 +113,50 @@ async function reportError(interaction, error, logger) {
   } catch (replyError) {
     logger.error('Impossible de répondre à l’interaction :', replyError);
   }
+}
+
+async function reportMessageError(message, error, logger) {
+  if (!(error instanceof UserError)) logger.error('Erreur pendant une commande message Discord :', error);
+  const content = error instanceof UserError
+    ? error.message
+    : 'Une erreur est survenue. Vérifiez les permissions du bot et consultez ses journaux.';
+  try {
+    await message.reply({ content, allowedMentions: { parse: [], repliedUser: false } });
+  } catch (replyError) {
+    logger.error('Impossible de répondre à la commande message :', replyError);
+  }
+}
+
+function freshMessageAuthorization(message, config) {
+  return async (ticket, channel) => {
+    const member = await message.guild.members.fetch({ user: message.author.id, force: true });
+    const permissions = member && channel.permissionsFor(member);
+    if (!member || member.id !== message.author.id || !permissions?.has(PermissionFlagsBits.ViewChannel)
+      || !isStaff({ member, memberPermissions: permissions }, ticket, config)) {
+      throw new UserError('Vos droits ont changé : vous ne pouvez plus traiter ce ticket.');
+    }
+  };
+}
+
+export function createMessageHandler({ config, service, logger = console }) {
+  return async function handleMessage(message) {
+    if (message.guildId !== config.guildId || message.author?.bot || message.webhookId
+      || message.content?.trim().toLowerCase() !== '!resolve') return;
+    try {
+      const ticket = service.requireTicket(message.channelId);
+      const result = await service.resolveAndRequestOwnerClose(message.guild, message.channelId, message.author.id, {
+        expectedCategory: categoryVersion(ticket), authorize: freshMessageAuthorization(message, config),
+      });
+      if (result.alreadyRequested) {
+        await message.reply({
+          content: 'Une demande de fermeture est déjà en attente de la réponse du créateur.',
+          allowedMentions: { parse: [], repliedUser: false },
+        });
+      }
+    } catch (error) {
+      await reportMessageError(message, error, logger);
+    }
+  };
 }
 
 export function createInteractionHandler({ config, service, logger = console }) {
@@ -406,6 +451,24 @@ export function createInteractionHandler({ config, service, logger = console }) 
       }
 
       if (!interaction.isButton()) return;
+      if ([IDS.resolveOwnerCloseYes, IDS.resolveOwnerCloseNo].includes(interaction.customId)) {
+        const messageId = interaction.message?.id;
+        if (!messageId) throw new UserError('Cette demande de fermeture a expiré.');
+        const close = interaction.customId === IDS.resolveOwnerCloseYes;
+        if (close) {
+          // Répondre en privé avant de supprimer le salon. Si Discord refuse la
+          // suppression, le message public et ses boutons restent disponibles.
+          await interaction.deferReply(ephemeral);
+          await service.answerResolutionCloseRequest(interaction.guild, interaction.channelId, messageId, interaction.user.id, true);
+          await interaction.editReply({ content: '✅ Ticket fermé à votre demande.', allowedMentions: { parse: [] } });
+        } else {
+          const result = await service.answerResolutionCloseRequest(
+            interaction.guild, interaction.channelId, messageId, interaction.user.id, false,
+          );
+          await interaction.update(resolveOwnerCloseDeclined(result.ticket));
+        }
+        return;
+      }
       if (isOverviewButton(interaction.customId)) {
         const { viewerId, query } = parseOverviewButton(interaction.customId);
         if (viewerId !== interaction.user.id) throw new UserError('Ce tableau est personnel. Utilisez /tickets pour ouvrir le vôtre.');

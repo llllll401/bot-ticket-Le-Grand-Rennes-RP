@@ -38,6 +38,8 @@ export const IDS = Object.freeze({
   progress: 'ticket:progress',
   progressSubmit: 'ticket:progress:submit',
   resolve: 'ticket:resolve',
+  resolveOwnerCloseYes: 'ticket:resolve:owner-close:yes:v1',
+  resolveOwnerCloseNo: 'ticket:resolve:owner-close:no:v1',
   close: 'ticket:close',
   // L'ancien bouton promettait une fermeture sans suppression : ne pas le réutiliser.
   closeConfirm: 'ticket:close:confirm',
@@ -79,6 +81,39 @@ export function ticketGreeting(ticket) {
   return {
     content: `Bonjour <@${ticket.ownerId}> !`,
     allowedMentions: { parse: [], users: [ticket.ownerId] },
+  };
+}
+
+export function resolveOwnerCloseConfirmation(ticket) {
+  const embed = new EmbedBuilder()
+    .setColor(0xf1c40f)
+    .setTitle('✅ Ticket traité')
+    .setDescription('Votre demande a été indiquée comme traitée. Souhaitez-vous fermer définitivement ce ticket ?')
+    .addFields({
+      name: 'Attention',
+      value: 'Oui supprimera définitivement ce salon et tous ses messages. Cette action est irréversible.',
+    });
+  const buttons = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(IDS.resolveOwnerCloseYes).setLabel('Oui, fermer le ticket').setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(IDS.resolveOwnerCloseNo).setLabel('Non, continuer le ticket').setStyle(ButtonStyle.Secondary),
+  );
+  return {
+    content: `<@${ticket.ownerId}>`, embeds: [embed], components: [buttons],
+    allowedMentions: { parse: [], users: [ticket.ownerId] },
+  };
+}
+
+export function resolveOwnerCloseDeclined() {
+  return {
+    content: '✅ Le créateur a choisi de continuer le ticket. Le ticket reste ouvert.',
+    embeds: [], components: [], allowedMentions: { parse: [] },
+  };
+}
+
+export function resolveOwnerCloseUnavailable() {
+  return {
+    content: '⚠️ La demande de fermeture n’a pas pu être enregistrée. Le ticket reste ouvert : relancez `!resolve`.',
+    embeds: [], components: [], allowedMentions: { parse: [] },
   };
 }
 

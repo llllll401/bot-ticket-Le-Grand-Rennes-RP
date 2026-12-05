@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ChannelType, MessageFlags, PermissionFlagsBits, PermissionsBitField, RateLimitError } from 'discord.js';
 import { loadConfig } from '../src/config.js';
-import { createInteractionHandler } from '../src/interactions.js';
+import { createInteractionHandler, createMessageHandler } from '../src/interactions.js';
 import { closedOwnerWrites, snapshotOwnerWrites } from '../src/permissions.js';
 import { TicketStore } from '../src/store.js';
 import { RC_STAFF_ACCEPTED_ROLE_ID, TicketService } from '../src/ticket-service.js';
@@ -144,8 +144,9 @@ class FakeChannel {
     return member.channelPermissions ?? member.permissions;
   }
 
-  async delete() {
+  async delete(reason) {
     if (this.failDelete) throw new Error('suppression impossible');
+    this.deleteReason = reason;
     this.deleted = true;
     this.guild.channelMap.delete(this.id);
     return this;
@@ -206,6 +207,7 @@ function interaction(guild, options = {}) {
     member: { roles: { cache: roles } },
     memberPermissions: new PermissionsBitField(options.permissions ?? []),
     customId: options.customId,
+    message: options.message,
     commandName: options.commandName,
     values: options.values,
     options: { getBoolean: (name) => name === 'activer'
@@ -225,7 +227,11 @@ function interaction(guild, options = {}) {
     async deferReply(payload) { this.deferred = true; this.deferOptions = payload; },
     async editReply(payload) { this.response = { ...this.response, ...payload }; },
     async deferUpdate() { this.deferred = true; },
-    async update(payload) { this.replied = true; this.response = payload; },
+    async update(payload) {
+      this.replied = true;
+      this.response = payload;
+      if (this.message) this.message.payload = payload;
+    },
     async showModal(modal) { this.replied = true; this.modal = modal.toJSON(); },
   };
   return item;
@@ -244,7 +250,8 @@ function harness(t, overrides = {}) {
   const guild = makeGuild();
   service = new TicketService({ config, store, botUserId: BOT, logger: silentLogger });
   const handle = createInteractionHandler({ config, service, logger: silentLogger });
-  return { config, store, guild, service, handle, rawConfig };
+  const handleMessage = createMessageHandler({ config, service, logger: silentLogger });
+  return { config, store, guild, service, handle, handleMessage, rawConfig };
 }
 
 async function openTicket(h, type = 'plainte', userId = OWNER) {
@@ -252,6 +259,22 @@ async function openTicket(h, type = 'plainte', userId = OWNER) {
   await h.handle(item);
   const ticket = h.store.findOpen(userId, type);
   return { item, ticket, channel: ticket ? h.guild.channelMap.get(ticket.channelId) : null };
+}
+
+function resolveMessage(h, channel, options = {}) {
+  const userId = options.userId ?? STAFF;
+  const member = {
+    id: userId,
+    roles: { cache: new Set(options.roles ?? [ROLE]) },
+    permissions: new PermissionsBitField(options.permissions ?? [PermissionFlagsBits.ViewChannel]),
+  };
+  h.guild.memberMap.set(userId, member);
+  return {
+    guild: h.guild, guildId: options.guildId ?? h.guild.id, channel, channelId: channel.id,
+    author: { id: userId, bot: false }, webhookId: null, content: options.content ?? '!resolve',
+    response: null,
+    async reply(payload) { this.response = payload; },
+  };
 }
 
 async function press(h, channel, customId, options = {}) {
@@ -445,6 +468,69 @@ test('fermer le recrutement staff bloque seulement les nouveaux tickets RC STAFF
   const reopened = await openTicket(h, 'rc_staff');
   assert.ok(reopened.ticket);
   assert.equal(h.guild.createCount, 2);
+});
+
+test('!resolve demande au créateur s’il souhaite fermer le ticket et conserve le choix', async (t) => {
+  const h = harness(t);
+  const { channel } = await openTicket(h);
+
+  const deniedCommand = resolveMessage(h, channel, { userId: STRANGER, roles: [] });
+  await h.handleMessage(deniedCommand);
+  assert.match(deniedCommand.response.content, /équipe autorisée|droits ont changé/i);
+  assert.equal(h.store.get(channel.id).status, 'waiting');
+
+  const command = resolveMessage(h, channel);
+  await h.handleMessage(command);
+  const resolved = h.store.get(channel.id);
+  assert.equal(resolved.status, 'resolved');
+  assert.ok(resolved.resolutionCloseRequest);
+  assert.equal(
+    new TicketStore(h.config.dataFile, GUILD).get(channel.id).resolutionCloseRequest.messageId,
+    resolved.resolutionCloseRequest.messageId,
+  );
+  const prompt = channel.messageMap.get(resolved.resolutionCloseRequest.messageId);
+  assert.deepEqual(prompt.payload.allowedMentions, { parse: [], users: [OWNER] });
+  assert.equal(prompt.payload.content, `<@${OWNER}>`);
+  assert.match(prompt.payload.embeds[0].toJSON().description, /Souhaitez-vous fermer/i);
+  assert.deepEqual(prompt.payload.components[0].toJSON().components.map((button) => button.custom_id), [
+    IDS.resolveOwnerCloseYes, IDS.resolveOwnerCloseNo,
+  ]);
+
+  const deniedAnswer = interaction(h.guild, {
+    channel, customId: IDS.resolveOwnerCloseYes, userId: STAFF, roles: [ROLE], message: prompt,
+  });
+  await h.handle(deniedAnswer);
+  assert.match(deniedAnswer.response.content, /Seul le créateur/);
+  assert.equal(h.guild.channelMap.has(channel.id), true);
+  assert.ok(h.store.get(channel.id).resolutionCloseRequest);
+
+  const no = interaction(h.guild, {
+    channel, customId: IDS.resolveOwnerCloseNo, userId: OWNER, message: prompt,
+  });
+  await h.handle(no);
+  assert.equal(h.store.get(channel.id).resolutionCloseRequest, null);
+  assert.match(no.response.content, /créateur a choisi de continuer/i);
+  assert.equal(prompt.payload.components.length, 0);
+  assert.equal(h.guild.channelMap.has(channel.id), true);
+
+  const stale = interaction(h.guild, {
+    channel, customId: IDS.resolveOwnerCloseYes, userId: OWNER, message: prompt,
+  });
+  await h.handle(stale);
+  assert.match(stale.response.content, /expiré|déjà été traitée/i);
+  assert.equal(h.guild.channelMap.has(channel.id), true);
+
+  const repeated = resolveMessage(h, channel);
+  await h.handleMessage(repeated);
+  const repeatedPrompt = channel.messageMap.get(h.store.get(channel.id).resolutionCloseRequest.messageId);
+  const yes = interaction(h.guild, {
+    channel, customId: IDS.resolveOwnerCloseYes, userId: OWNER, message: repeatedPrompt,
+  });
+  await h.handle(yes);
+  assert.equal(yes.deferred, true);
+  assert.equal(h.guild.channelMap.has(channel.id), false);
+  assert.equal(h.store.get(channel.id), null);
+  assert.match(channel.deleteReason, /Fermé par le propriétaire/);
 });
 
 test('un ticket Demande UNBAN envoie le panneau, puis le bonjour et le formulaire de déban', async (t) => {

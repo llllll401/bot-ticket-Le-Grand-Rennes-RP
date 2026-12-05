@@ -22,6 +22,8 @@ const activeSlotsForTicket = (ticket) => !isOpen(ticket) ? [] : [
 const isInternalNote = (note) => note && typeof note === 'object' && !Array.isArray(note)
   && isId(note.authorId) && isDate(note.createdAt) && typeof note.text === 'string'
   && Boolean(note.text.trim()) && note.text.length <= MAX_INTERNAL_NOTE_LENGTH;
+const isResolutionCloseRequest = (request) => request && typeof request === 'object' && !Array.isArray(request)
+  && isId(request.messageId) && isId(request.requestedBy) && isDate(request.requestedAt);
 
 function validTicket(ticket, channelId, guildId) {
   if (!ticket || typeof ticket !== 'object' || Array.isArray(ticket)
@@ -51,6 +53,8 @@ function validTicket(ticket, channelId, guildId) {
         || Date.parse(ticket.inactivityReminder.sentAt) < Date.parse(ticket.inactivityReminder.activityAt) + INACTIVITY_WARNING_DELAY_MS
         || !isId(ticket.inactivityReminder.messageId)))
       || Date.parse(ticket.inactivityReminder.activityAt) !== Date.parse(ticket.lastActivityAt ?? ticket.createdAt)))
+    || (ticket.resolutionCloseRequest != null && (!isResolutionCloseRequest(ticket.resolutionCloseRequest)
+      || !isOpen(ticket) || ticket.status !== 'resolved'))
     || (ticket.internalNotes != null && (!Array.isArray(ticket.internalNotes)
       || ticket.internalNotes.length > MAX_INTERNAL_NOTES || !ticket.internalNotes.every(isInternalNote)))
     || (ticket.pendingReclassification != null && (typeof ticket.pendingReclassification !== 'object'
