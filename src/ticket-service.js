@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { ChannelType, OverwriteType, PermissionFlagsBits, escapeMarkdown } from 'discord.js';
 import { channelName, RC_STAFF_ACCEPTED_ROLE_ID, slugify, statusLabel, ticketNumber, TYPE_BY_KEY } from './catalog.js';
 import { cleanDossierText, MAX_INTERNAL_NOTES, MAX_INTERNAL_NOTE_LENGTH, MAX_ROLE_MESSAGE_LENGTH } from './dossier.js';
-import { isFullCategory, isServerChannelLimit, isUnknownChannel, isUnknownMessage, UserError } from './errors.js';
+import { isFullCategory, isServerChannelLimit, isUnknownChannel, isUnknownMember, isUnknownMessage, UserError } from './errors.js';
 import { inactivityDueAt, latestHumanMessageSince } from './inactivity.js';
 import { KeyedLock } from './lock.js';
 import { ChannelNameSynchronizer } from './name-sync.js';
@@ -422,6 +422,9 @@ export class TicketService {
         try {
           member = await guild.members.fetch({ user: ticket.ownerId, force: true });
         } catch (error) {
+          if (isUnknownMember(error)) {
+            throw new UserError('Le créateur ne fait plus partie du serveur : le rôle RC STAFF ne peut pas lui être attribué.');
+          }
           this.logger.error('Impossible de charger le créateur avant l’attribution du rôle RC STAFF :', error);
           throw new UserError('Impossible de retrouver le créateur pour lui attribuer le rôle RC STAFF.');
         }

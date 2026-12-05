@@ -13,6 +13,14 @@ export function isUnknownMessage(error) {
   return Number(error?.code) === 10008;
 }
 
+export function isUnknownMember(error) {
+  return Number(error?.code) === 10007;
+}
+
+export function isUnknownInteraction(error) {
+  return Number(error?.code) === 10062;
+}
+
 export function isFullCategory(error) {
   const problems = error?.rawError?.errors?.parent_id?._errors;
   return Number(error?.code) === 50035 && Array.isArray(problems)

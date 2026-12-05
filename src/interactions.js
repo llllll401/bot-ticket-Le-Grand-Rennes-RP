@@ -1,7 +1,7 @@
 import { ChannelType, MessageFlags, PermissionFlagsBits, escapeMarkdown } from 'discord.js';
 import { AUTOMATIC_DELETION_CONTROL_USER_ID } from './commands.js';
 import { statusLabel, TYPE_BY_KEY } from './catalog.js';
-import { UserError } from './errors.js';
+import { isUnknownInteraction, UserError } from './errors.js';
 import { KeyedLock } from './lock.js';
 import { isOverviewButton, overviewQueryFromOptions, parseOverviewButton, renderOverview } from './overview.js';
 import { canManageServer, isStaff } from './permissions.js';
@@ -82,9 +82,12 @@ function feedback(result) {
 }
 
 async function askToClose(interaction) {
-  await interaction.reply({
+  // Acquitter immédiatement : le contrôle peut être déclenché lors d’un pic
+  // d’activité et la confirmation doit rester disponible après trois secondes.
+  await interaction.deferReply(ephemeral);
+  await interaction.editReply({
     content: '⚠️ Fermer supprimera définitivement ce salon et tous ses messages. Aucune transcription automatique n’est enregistrée. Continuer ?',
-    components: [confirmationRow(IDS.closeDeleteConfirm)], ...ephemeral,
+    components: [confirmationRow(IDS.closeDeleteConfirm)], allowedMentions: { parse: [] },
   });
 }
 
@@ -100,6 +103,13 @@ async function reportClaim(interaction, result) {
 }
 
 async function reportError(interaction, error, logger) {
+  // Discord invalide une interaction qui n’a pas été acquittée à temps. Aucun
+  // second appel ne peut la récupérer : éviter le faux doublon d’erreurs dans
+  // les logs et laisser les prochaines interactions fonctionner normalement.
+  if (isUnknownInteraction(error)) {
+    logger.warn?.('Interaction Discord expirée avant sa réponse ; aucune réponse ne peut plus être envoyée.');
+    return;
+  }
   if (!(error instanceof UserError)) logger.error('Erreur pendant une interaction Discord :', error);
   const content = error instanceof UserError
     ? error.message
@@ -214,18 +224,24 @@ export function createInteractionHandler({ config, service, logger = console }) 
       return true;
     }
     if (button && [IDS.changeCategory, IDS.contactRole].includes(id)) {
+      // Cette réponse ouvre un menu personnel : l’acquitter avant toute lecture
+      // du ticket évite que Discord expire le clic lors d’un pic d’activité.
+      await interaction.deferReply(ephemeral);
       const ticket = service.requireTicket(interaction.channelId);
       ensureDossierAccess(interaction, ticket, config);
       const payload = id === IDS.changeCategory
         ? dossierCategory(ticket, interaction.user.id)
         : dossierRoleSelector(interaction.user.id);
-      await interaction.reply({ ...payload, ...ephemeral });
+      await interaction.editReply({ ...payload, allowedMentions: { parse: [] } });
       return true;
     }
     if (button && id === IDS.manage) {
+      // Même principe pour le menu de dossier, qui était la réponse la plus
+      // exposée aux interactions Discord expirées.
+      await interaction.deferReply(ephemeral);
       const ticket = service.requireTicket(interaction.channelId);
       ensureDossierAccess(interaction, ticket, config);
-      await interaction.reply({ ...dossierMenu(ticket, interaction.user.id), ...ephemeral });
+      await interaction.editReply({ ...dossierMenu(ticket, interaction.user.id), allowedMentions: { parse: [] } });
       return true;
     }
     if (button && id.startsWith(IDS.manageBack)) {
