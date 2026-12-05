@@ -505,11 +505,11 @@ test('!resolve demande au créateur s’il souhaite fermer le ticket et conserve
   assert.ok(h.store.get(channel.id).resolutionCloseRequest);
 
   const no = interaction(h.guild, {
-    channel, customId: IDS.resolveOwnerCloseNo, userId: OWNER, message: prompt,
+    channel, customId: IDS.resolveOwnerCloseNo, userId: STRANGER, message: prompt,
   });
   await h.handle(no);
   assert.equal(h.store.get(channel.id).resolutionCloseRequest, null);
-  assert.match(no.response.content, /créateur a choisi de continuer/i);
+  assert.match(no.response.content, /fermeture a été annulée.*ticket continue/i);
   assert.equal(prompt.payload.components.length, 0);
   assert.equal(h.guild.channelMap.has(channel.id), true);
 
@@ -522,9 +522,15 @@ test('!resolve demande au créateur s’il souhaite fermer le ticket et conserve
 
   const repeated = resolveMessage(h, channel);
   await h.handleMessage(repeated);
-  const repeatedPrompt = channel.messageMap.get(h.store.get(channel.id).resolutionCloseRequest.messageId);
+  const missingPromptId = h.store.get(channel.id).resolutionCloseRequest.messageId;
+  channel.messageMap.delete(missingPromptId);
+  const recreated = resolveMessage(h, channel);
+  await h.handleMessage(recreated);
+  const recreatedPromptId = h.store.get(channel.id).resolutionCloseRequest.messageId;
+  assert.notEqual(recreatedPromptId, missingPromptId);
+  const recreatedPrompt = channel.messageMap.get(recreatedPromptId);
   const yes = interaction(h.guild, {
-    channel, customId: IDS.resolveOwnerCloseYes, userId: OWNER, message: repeatedPrompt,
+    channel, customId: IDS.resolveOwnerCloseYes, userId: OWNER, message: recreatedPrompt,
   });
   await h.handle(yes);
   assert.equal(yes.deferred, true);
