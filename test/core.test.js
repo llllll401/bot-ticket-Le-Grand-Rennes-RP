@@ -88,6 +88,8 @@ test('configuration JSON obligatoire, catégories précises et rôles spécifiqu
   assert.throws(() => loadConfig(configData({ serveurId: 'invalide' }), '/tmp'), /serveurId/);
   assert.throws(() => loadConfig(configData({ serveurId: Number(GUILD) }), '/tmp'), /entre guillemets/);
   assert.throws(() => loadConfig(configData({ rolesStaff: [GUILD] }), '/tmp'), /@everyone/);
+  assert.throws(() => loadConfig(configData({ roleBlacklistStaff: GUILD }), '/tmp'), /@everyone/);
+  assert.throws(() => loadConfig(configData({ roleBlacklistStaff: Number(SPECIAL_ROLE) }), '/tmp'), /entre guillemets/);
   assert.throws(() => loadConfig(configData({ rolesStaffParCategorie: { plainte: [GUILD] } }), '/tmp'), /@everyone/);
   assert.throws(() => loadConfig(configData({ rolesStaffParCategorie: { plainte: null } }), '/tmp'), /liste/);
   assert.throws(() => loadConfig(configData({ rolesStaffParCategorie: { rcstaff: [ROLE] } }), '/tmp'), /Catégorie inconnue/);
@@ -97,11 +99,12 @@ test('configuration JSON obligatoire, catégories précises et rôles spécifiqu
     assert.throws(() => loadConfig(configData({ categories }), '/tmp'), new RegExp(`categories\\.${type.key}`));
   }
   const config = loadConfig(configData({
-    rolesStaff: [` ${ROLE} `, ROLE],
+    rolesStaff: [` ${ROLE} `, ROLE], roleBlacklistStaff: ` ${SPECIAL_ROLE} `,
     rolesStaffParCategorie: { plainte: [], rc_staff: [SPECIAL_ROLE] },
   }), '/projet');
   assert.deepEqual(config.staffRolesByType.plainte, [ROLE]);
   assert.deepEqual(config.staffRolesByType.rc_staff, [SPECIAL_ROLE]);
+  assert.equal(config.rcStaffBlacklistRoleId, SPECIAL_ROLE);
   assert.deepEqual(config.categoryIdsByType, CATEGORIES);
   assert.equal(config.dataFile, '/projet/data/tickets.json');
 });
@@ -125,6 +128,7 @@ test('le modèle JSON expose les six catégories sans catégorie par défaut', (
   assert.deepEqual(Object.keys(template.categories), TICKET_TYPES.map((type) => type.key));
   assert.ok(Object.values(template.categories).every((value) => value === ''));
   assert.ok(!Object.hasOwn(template, 'categorieParDefaut'));
+  assert.equal(template.roleBlacklistStaff, '');
   assert.throws(() => loadConfig(template), /token/);
 });
 
@@ -311,10 +315,15 @@ test('les vérifications de serveur détectent les rôles, catégories et permis
   const fake = {
     id: GUILD,
     members: { fetchMe: async () => ({ permissions: new PermissionsBitField(Object.values(REQUIRED_BOT_PERMISSIONS)) }) },
-    roles: { fetch: async (id) => [ROLE, RC_STAFF_ACCEPTED_ROLE_ID].includes(id) ? { id } : null },
+    roles: { fetch: async (id) => [ROLE, SPECIAL_ROLE, RC_STAFF_ACCEPTED_ROLE_ID].includes(id) ? { id } : null },
     channels: { fetch: async (id) => { checkedCategories.push(id); return { id, guildId: GUILD, type: ChannelType.GuildCategory }; } },
   };
   await assert.doesNotReject(validateGuildConfiguration(fake, config));
+  const blacklistConfig = { ...config, rcStaffBlacklistRoleId: SPECIAL_ROLE };
+  await assert.doesNotReject(validateGuildConfiguration(fake, blacklistConfig));
+  fake.roles.fetch = async (id) => id === SPECIAL_ROLE ? null : { id };
+  await assert.rejects(validateGuildConfiguration(fake, blacklistConfig), /Rôle de blacklist staff introuvable/);
+  fake.roles.fetch = async (id) => [ROLE, SPECIAL_ROLE, RC_STAFF_ACCEPTED_ROLE_ID].includes(id) ? { id } : null;
   assert.deepEqual(new Set(checkedCategories), new Set(Object.values(CATEGORIES)));
   await assert.rejects(validateGuildConfiguration(fake, {
     ...config, categoryIdsByType: { ...config.categoryIdsByType, question: null },

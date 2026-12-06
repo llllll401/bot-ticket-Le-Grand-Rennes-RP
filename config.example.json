@@ -2,6 +2,7 @@
   "token": "",
   "serveurId": "",
   "rolesStaff": [],
+  "roleBlacklistStaff": "",
   "categories": {
     "plainte": "",
     "question": "",

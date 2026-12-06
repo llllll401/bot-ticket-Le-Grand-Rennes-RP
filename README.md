@@ -75,6 +75,7 @@ Ouvrez `config.json` et remplacez les champs vides :
   "token": "TOKEN_DU_BOT",
   "serveurId": "ID_DU_SERVEUR",
   "rolesStaff": ["ID_DU_ROLE_STAFF"],
+  "roleBlacklistStaff": "ID_DU_ROLE_BLACKLIST_STAFF",
   "categories": {
     "plainte": "ID_CATEGORIE_PLAINTE",
     "question": "ID_CATEGORIE_QUESTION",
@@ -97,6 +98,7 @@ Ouvrez `config.json` et remplacez les champs vides :
 
 - `token` et `serveurId` : le token du bot et l’ID du **seul** serveur autorisé.
 - `rolesStaff` : au moins un ID de rôle staff. Vous pouvez mettre plusieurs rôles : `["ID_ROLE_1", "ID_ROLE_2"]`.
+- `roleBlacklistStaff` : ID du rôle qui interdit définitivement une candidature **RC STAFF**. À chaque nouvelle ouverture, le bot recharge le membre et refuse le ticket si ce rôle est présent. Laissez `""` pour ne pas activer cette blacklist. Le rôle doit exister sur le serveur.
 - `categories` : renseignez **les six IDs de catégories Discord**, un pour chaque type. Il n’y a pas de catégorie par défaut et aucun ticket n’est créé à la racine. Vous pouvez répéter un ID si plusieurs types doivent partager une catégorie. Une modification d’ID concerne les **nouveaux** tickets ; les salons existants ne sont pas déplacés.
 - `rolesStaffParCategorie` : facultatif. Une liste vide utilise `rolesStaff` ; une liste non vide **remplace** les rôles généraux pour ce type, par exemple `"plainte": ["ID_ROLE_RESPONSABLE"]`. C’est utile pour restreindre les plaintes ou les tickets RC STAFF. Après modification, redémarrez le bot : il retire les anciens accès qu’il avait accordés et applique les nouveaux aux tickets existants avant de traiter les interactions. Les accès ajoutés manuellement ne sont pas supprimés.
 - `fichierDonnees` : emplacement du registre local, relatif au dossier de `config.json` (par défaut `./data/tickets.json`).

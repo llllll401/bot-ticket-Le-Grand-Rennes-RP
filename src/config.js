@@ -23,6 +23,11 @@ function id(value, name) {
   return value.trim();
 }
 
+function optionalId(value, name) {
+  if (value == null || (typeof value === 'string' && !value.trim())) return null;
+  return id(value, name);
+}
+
 function object(value, name) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`${name} doit être un objet dans config.json.`);
@@ -51,6 +56,10 @@ export function loadConfig(data, configDir = process.cwd()) {
   object(data, 'La configuration');
   const token = requiredString(data.token, 'token');
   const guildId = id(data.serveurId, 'serveurId');
+  const rcStaffBlacklistRoleId = optionalId(data.roleBlacklistStaff, 'roleBlacklistStaff');
+  if (rcStaffBlacklistRoleId === guildId) {
+    throw new Error('roleBlacklistStaff ne peut pas contenir le rôle @everyone.');
+  }
   const defaultStaffRoles = roles(data.rolesStaff, 'rolesStaff', guildId);
   const categories = object(data.categories, 'categories');
   const roleOverrides = data.rolesStaffParCategorie === undefined ? {} : object(data.rolesStaffParCategorie, 'rolesStaffParCategorie');
@@ -70,7 +79,10 @@ export function loadConfig(data, configDir = process.cwd()) {
   const dataFile = data.fichierDonnees == null
     ? './data/tickets.json'
     : requiredString(data.fichierDonnees, 'fichierDonnees');
-  return { token, guildId, staffRolesByType, categoryIdsByType, dataFile: path.resolve(configDir, dataFile) };
+  return {
+    token, guildId, rcStaffBlacklistRoleId, staffRolesByType, categoryIdsByType,
+    dataFile: path.resolve(configDir, dataFile),
+  };
 }
 
 export function loadConfigFile(file = path.resolve('config.json')) {
