@@ -9,7 +9,7 @@ import { createInteractionHandler, createMessageHandler } from '../src/interacti
 import { closedOwnerWrites, snapshotOwnerWrites } from '../src/permissions.js';
 import { TicketStore } from '../src/store.js';
 import { RC_STAFF_ACCEPTED_ROLE_ID, TicketService } from '../src/ticket-service.js';
-import { IDS, TICKET_PANEL_VERSION } from '../src/ui.js';
+import { IDS, ticketPanel, TICKET_PANEL_VERSION } from '../src/ui.js';
 
 const GUILD = '100000000000000001';
 const OTHER_GUILD = '100000000000000002';
@@ -449,6 +449,30 @@ test('un ticket RC STAFF envoie le panneau, puis le bonjour et le formulaire dan
   assert.ok(buttons.some((button) => button.custom_id === IDS.rcStaffReview));
   assert.ok(!buttons.some((button) => button.custom_id === IDS.rcStaffOralAccepted));
   assert.ok(!buttons.some((button) => button.custom_id === IDS.assignmentToggle));
+});
+
+test('un panneau RC STAFF marqué à jour est réparé s’il affiche encore l’ancienne interface', async (t) => {
+  const h = harness(t);
+  const { channel } = await openTicket(h, 'rc_staff');
+  const ticket = h.store.get(channel.id);
+  const panel = channel.messageMap.get(ticket.panelMessageId);
+
+  // Reproduit les tickets créés pendant un ancien déploiement : le registre
+  // indique la version courante, mais Discord conserve le panneau générique.
+  panel.payload = ticketPanel({ ...ticket, status: 'waiting' });
+  assert.equal(ticket.panelVersion, TICKET_PANEL_VERSION);
+  assert.ok(panel.payload.components.flatMap((row) => row.toJSON().components)
+    .some((button) => button.custom_id.startsWith(IDS.assignmentToggle)));
+
+  await h.service.refreshOutdatedPanels(h.guild);
+
+  const refreshed = panel.payload.components.flatMap((row) => row.toJSON().components);
+  const status = panel.payload.embeds[0].toJSON().fields.find((field) => field.name === 'Statut');
+  assert.equal(h.store.get(channel.id).status, 'form_sent');
+  assert.equal(h.store.get(channel.id).panelVersion, TICKET_PANEL_VERSION);
+  assert.equal(status.value, '📝 Formulaire envoyé');
+  assert.ok(refreshed.some((button) => button.custom_id === IDS.rcStaffReview));
+  assert.ok(!refreshed.some((button) => button.custom_id.startsWith(IDS.assignmentToggle)));
 });
 
 test('fermer le recrutement staff bloque seulement les nouveaux tickets RC STAFF', async (t) => {
