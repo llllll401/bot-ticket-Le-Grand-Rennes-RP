@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { ChannelType, OverwriteType, PermissionFlagsBits, escapeMarkdown } from 'discord.js';
-import { channelName, RC_STAFF_ACCEPTED_ROLE_ID, slugify, statusLabel, ticketNumber, TYPE_BY_KEY } from './catalog.js';
+import { channelName, isRcStaffWorkflowTicket, RC_STAFF_ACCEPTED_ROLE_ID, slugify, statusLabel, ticketNumber, TYPE_BY_KEY } from './catalog.js';
 import { cleanDossierText, MAX_INTERNAL_NOTES, MAX_INTERNAL_NOTE_LENGTH, MAX_ROLE_MESSAGE_LENGTH } from './dossier.js';
 import { isFullCategory, isServerChannelLimit, isUnknownChannel, isUnknownMember, isUnknownMessage, UserError } from './errors.js';
 import { inactivityDueAt, latestHumanMessageSince } from './inactivity.js';
@@ -1012,18 +1012,23 @@ export class TicketService {
   // que les actions, afin de ne pas écraser un statut modifié entre-temps.
   async refreshOutdatedPanels(guild) {
     this.#assertGuild(guild);
+    const mustRefresh = (ticket) => (ticket.panelVersion ?? 0) < TICKET_PANEL_VERSION
+      // Certains panneaux RC STAFF ont été marqués à tort avec la version
+      // courante pendant les précédents déploiements. Les réécrire au démarrage
+      // garantit que leur statut et leurs boutons reflètent le workflow stocké.
+      || isRcStaffWorkflowTicket(ticket);
     for (const stored of this.store.list()) {
       if (this.stopped) return;
-      if (stored.status === 'deleted' || (stored.panelVersion ?? 0) >= TICKET_PANEL_VERSION) continue;
+      if (stored.status === 'deleted' || !mustRefresh(stored)) continue;
       try {
         await this.locks.run(slot(stored.ownerId), async () => {
           let ticket = this.store.get(stored.channelId);
           if (this.stopped || !ticket || ticket.status === 'deleted' || ticket.pendingReclassification
-            || (ticket.panelVersion ?? 0) >= TICKET_PANEL_VERSION) return;
+            || !mustRefresh(ticket)) return;
           const channel = await this.#fetchChannel(guild, ticket);
           if (!channel || this.stopped) return;
           if (ticket.pendingTransition) ticket = await this.#restoreTransition(guild, channel, ticket);
-          if ((ticket.panelVersion ?? 0) < TICKET_PANEL_VERSION) await this.#refreshPanel(channel, ticket);
+          if (mustRefresh(ticket)) await this.#refreshPanel(channel, ticket);
         });
       } catch (error) {
         // Un salon inaccessible ne doit pas empêcher la mise à jour des autres.
