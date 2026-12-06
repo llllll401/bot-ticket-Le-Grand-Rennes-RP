@@ -451,6 +451,38 @@ test('un ticket RC STAFF envoie le panneau, puis le bonjour et le formulaire dan
   assert.ok(!buttons.some((button) => button.custom_id === IDS.assignmentToggle));
 });
 
+test('le rôle de blacklist staff bloque chaque nouvelle candidature RC STAFF après une vérification fraîche', async (t) => {
+  const h = harness(t, { roleBlacklistStaff: SPECIAL_ROLE });
+  const fetch = h.guild.members.fetch;
+  const fetches = [];
+  h.guild.members.fetch = async (options) => {
+    fetches.push(options);
+    return fetch(options);
+  };
+
+  // Le rôle présent seulement sur le membre rechargé doit primer sur le cache
+  // éventuellement ancien fourni par l’interaction.
+  const blacklisted = interaction(h.guild, {
+    kind: 'select', customId: IDS.open, values: ['rc_staff'], userId: OWNER,
+    roles: [], freshRoles: [SPECIAL_ROLE],
+  });
+  await h.handle(blacklisted);
+  assert.match(blacklisted.response.content, /blacklist staff.*ne pouvez plus devenir staff/i);
+  assert.equal(h.store.findOpen(OWNER, 'rc_staff'), null);
+  assert.equal(h.guild.createCount, 0);
+  assert.deepEqual(fetches, [{ user: OWNER, force: true }]);
+
+  const permitted = await openTicket(h, 'rc_staff', STRANGER);
+  assert.ok(permitted.ticket);
+  assert.equal(h.guild.createCount, 1);
+  assert.deepEqual(fetches.at(-1), { user: STRANGER, force: true });
+
+  const otherType = await openTicket(h, 'plainte', OWNER);
+  assert.ok(otherType.ticket);
+  assert.equal(h.guild.createCount, 2);
+  assert.equal(fetches.length, 2);
+});
+
 test('un panneau RC STAFF marqué à jour est réparé s’il affiche encore l’ancienne interface', async (t) => {
   const h = harness(t);
   const { channel } = await openTicket(h, 'rc_staff');

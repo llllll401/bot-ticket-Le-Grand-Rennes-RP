@@ -73,6 +73,30 @@ export class TicketService {
     return await this.#fetchChannel(guild, ticket) ? ticket : null;
   }
 
+  async #assertRcStaffApplicantAllowed(guild, userId) {
+    const blacklistRoleId = this.config.rcStaffBlacklistRoleId;
+    if (!blacklistRoleId) return;
+
+    let member;
+    try {
+      // Ne pas se fier au cache de l’interaction : le rôle de blacklist doit
+      // être revérifié pour chaque nouvelle candidature.
+      member = await guild.members.fetch({ user: userId, force: true });
+    } catch (error) {
+      if (isUnknownMember(error)) {
+        throw new UserError('Impossible de vérifier votre accès au recrutement staff : vous ne faites plus partie du serveur.');
+      }
+      this.logger.error('Impossible de vérifier le rôle de blacklist staff avant une candidature :', error);
+      throw new UserError('Impossible de vérifier votre accès au recrutement staff. Réessayez plus tard.');
+    }
+    if (!member || member.id !== userId || !member.roles?.cache?.has) {
+      throw new UserError('Impossible de vérifier votre accès au recrutement staff. Réessayez plus tard.');
+    }
+    if (member.roles.cache.has(blacklistRoleId)) {
+      throw new UserError('Vous ne pouvez pas ouvrir un ticket de recrutement staff : vous êtes blacklist staff et ne pouvez plus devenir staff.');
+    }
+  }
+
   #clearPendingDeletion(guild, ticket) {
     const restored = this.store.save({ ...ticket, pendingDeletion: null });
     if (restored.renamePending) this.names.schedule(guild, restored.channelId);
@@ -121,6 +145,7 @@ export class TicketService {
       if (typeKey === 'rc_staff' && !this.store.isRcStaffRecruitmentEnabled()) {
         throw new UserError('Le recrutement staff est actuellement fermé. La création de tickets RC STAFF est désactivée.');
       }
+      if (typeKey === 'rc_staff') await this.#assertRcStaffApplicantAllowed(guild, user.id);
 
       const createdAt = now();
       let ticket = {

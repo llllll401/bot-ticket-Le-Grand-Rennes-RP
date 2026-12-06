@@ -72,11 +72,16 @@ export async function validateGuildConfiguration(guild, config) {
     .map(([name]) => name);
   if (missing.length) throw new Error(`Permissions manquantes pour le bot : ${missing.join(', ')}.`);
 
-  const roleIds = new Set([...Object.values(config.staffRolesByType).flat(), RC_STAFF_ACCEPTED_ROLE_ID]);
+  const roleIds = new Set([
+    ...Object.values(config.staffRolesByType).flat(), RC_STAFF_ACCEPTED_ROLE_ID,
+    ...(config.rcStaffBlacklistRoleId ? [config.rcStaffBlacklistRoleId] : []),
+  ]);
   for (const roleId of roleIds) {
     const role = await guild.roles.fetch(roleId, { force: true });
     if (!role) {
-      const label = roleId === RC_STAFF_ACCEPTED_ROLE_ID ? 'Rôle RC STAFF à attribuer' : 'Rôle staff';
+      const label = roleId === config.rcStaffBlacklistRoleId
+        ? 'Rôle de blacklist staff'
+        : (roleId === RC_STAFF_ACCEPTED_ROLE_ID ? 'Rôle RC STAFF à attribuer' : 'Rôle staff');
       throw new Error(`${label} introuvable sur le serveur : ${roleId}.`);
     }
   }
