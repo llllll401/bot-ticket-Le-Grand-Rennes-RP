@@ -350,7 +350,7 @@ test('serveur unique et installation du panneau protégée', async (t) => {
   const allowed = interaction(h.guild, { kind: 'command', channel: panelChannel, commandName: 'panneau-tickets', permissions: [PermissionFlagsBits.ManageGuild] });
   await h.handle(allowed);
   assert.match(allowed.response.content, /installé/);
-  assert.equal(panelChannel.sent[0].payload.components[0].toJSON().components[0].options.length, 6);
+  assert.equal(panelChannel.sent[0].payload.components[0].toJSON().components[0].options.length, 7);
 });
 
 test('les commandes de contrôle sont strictement réservées et persistantes', async (t) => {
@@ -736,6 +736,20 @@ test('un refus oral n’attribue pas le rôle RC STAFF et une erreur d’attribu
   const unavailable = await press(h, missing.channel, IDS.rcStaffOralAccepted, staffAccess);
   assert.match(unavailable.response.content, /créateur ne fait plus partie du serveur/);
   assert.equal(h.store.get(missing.channel.id).status, 'review');
+});
+
+test('la réinitialisation du sélecteur de tickets ne crée aucun salon', async (t) => {
+  const h = harness(t);
+  const reset = interaction(h.guild, { kind: 'select', customId: IDS.open, values: [IDS.openReset] });
+  await h.handle(reset);
+
+  assert.equal(reset.deferred, false);
+  assert.equal(reset.replied, true);
+  assert.equal(h.guild.createCount, 0);
+  const menu = reset.response.components[0].toJSON().components[0];
+  assert.equal(menu.custom_id, IDS.open);
+  assert.equal(menu.options.at(-1).value, IDS.openReset);
+  assert.deepEqual(reset.response.allowedMentions, { parse: [] });
 });
 
 test('les ouvertures simultanées ne créent qu’un salon privé par utilisateur et par type', async (t) => {

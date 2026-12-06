@@ -55,15 +55,20 @@ function tempDir(t) {
   return dir;
 }
 
-test('le catalogue et le menu proposent exactement les six catégories demandées', () => {
+test('le catalogue et le menu proposent les six catégories et une réinitialisation', () => {
   const expected = ['Plainte', 'Question', 'RC STAFF', 'Demande UNBAN', 'Fondation', 'Partenariat'];
   assert.deepEqual(TICKET_TYPES.map((type) => type.label), expected);
   const panel = publicPanel();
   const menu = panel.components[0].toJSON().components[0];
-  assert.deepEqual(menu.options.map((option) => option.label), expected);
+  assert.deepEqual(menu.options.slice(0, 6).map((option) => option.label), expected);
+  const reset = menu.options.at(-1);
+  assert.equal(reset.label, 'Réinitialiser le sélecteur');
+  assert.equal(reset.value, IDS.openReset);
+  assert.equal(reset.description, 'Effacer votre sélection sans ouvrir de ticket.');
+  assert.equal(reset.emoji?.name, '↩️');
   assert.equal(menu.min_values, 1);
   assert.equal(menu.max_values, 1);
-  assert.equal(new Set(menu.options.map((option) => option.value)).size, 6);
+  assert.equal(new Set(menu.options.map((option) => option.value)).size, 7);
 });
 
 test('les noms de salons affichent le statut, le type et un numéro stable', () => {
