@@ -10,6 +10,7 @@ export const TICKET_PANEL_VERSION = 10;
 
 export const IDS = Object.freeze({
   open: 'tickets:open',
+  openReset: 'reset',
   manage: 'ticket:dossier',
   manageMenu: 'ticket:dossier:menu:',
   manageProgressSubmit: 'ticket:dossier:progress:',
@@ -71,9 +72,15 @@ export function publicPanel() {
     .setPlaceholder('Choisissez une catégorie de ticket')
     .setMinValues(1)
     .setMaxValues(1)
-    .addOptions(TICKET_TYPES.map((type) => ({
-      label: type.label, value: type.key, description: type.description, emoji: type.emoji,
-    })));
+    .addOptions(
+      ...TICKET_TYPES.map((type) => ({
+        label: type.label, value: type.key, description: type.description, emoji: type.emoji,
+      })),
+      {
+        label: 'Réinitialiser le sélecteur', value: IDS.openReset,
+        description: 'Effacer votre sélection sans ouvrir de ticket.', emoji: '↩️',
+      },
+    );
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(select)], allowedMentions: { parse: [] } };
 }
 

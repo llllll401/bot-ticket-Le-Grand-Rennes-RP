@@ -441,9 +441,14 @@ export function createInteractionHandler({ config, service, logger = console }) 
 
       if (interaction.isStringSelectMenu() && interaction.customId === IDS.open) {
         const type = interaction.values?.[0];
-        if (interaction.values?.length !== 1 || !Object.hasOwn(TYPE_BY_KEY, type)) {
-          throw new UserError('Choisissez une catégorie valide.');
+        if (interaction.values?.length !== 1) throw new UserError('Choisissez une catégorie valide.');
+        if (type === IDS.openReset) {
+          // Rééditer le panneau retire la sélection affichée par Discord sans
+          // créer de salon ni envoyer de réponse éphémère.
+          await interaction.update(publicPanel());
+          return;
         }
+        if (!Object.hasOwn(TYPE_BY_KEY, type)) throw new UserError('Choisissez une catégorie valide.');
         await interaction.deferReply(ephemeral);
         const result = await service.open(interaction.guild, interaction.user, type);
         const content = result.created
