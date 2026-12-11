@@ -546,7 +546,10 @@ export class TicketService {
       if (Boolean(ticket.urgent) === urgent) return { ticket, warning: '', unchanged: true };
       // Ne pas changer updatedAt : l'ancienneté de la file dépend du statut,
       // pas d'un ajustement de priorité.
-      const next = this.store.save({ ...ticket, urgent });
+      // La priorité fait partie du nom du salon : demander sa synchronisation
+      // sans attendre Discord ni retarder l’action du staff.
+      const next = this.store.save({ ...ticket, urgent, renamePending: true });
+      this.names.schedule(guild, channelId);
       const warnings = [];
       try { await this.#refreshPanel(channel, next); }
       catch (error) {

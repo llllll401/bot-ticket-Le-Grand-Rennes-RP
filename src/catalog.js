@@ -80,5 +80,8 @@ export function channelName(ticket) {
     : status.slug;
   const owner = slugify(ticket.ownerName).slice(0, 16).replace(/-+$/, '') || 'membre';
   // Les morceaux sont bornés : le numéro reste visible même avec un long nom.
-  return `${status.emoji}-${stateSlug}-${type.slug}-${owner}-${ticketNumber(ticket.number)}`;
+  // La priorité précède tout le reste pour rester identifiable dans la liste
+  // Discord, même lorsque le nom est tronqué ou le salon très étroit.
+  const priorityPrefix = ticket.urgent ? '🚨-urgent-' : '';
+  return `${priorityPrefix}${status.emoji}-${stateSlug}-${type.slug}-${owner}-${ticketNumber(ticket.number)}`;
 }
