@@ -1609,6 +1609,8 @@ test('la priorité staff est persistante, idempotente et ne modifie pas l’anci
   assert.match(changed.response.content, /Priorité mise à jour.*Urgente/);
   assert.equal(h.store.get(channel.id).urgent, true);
   assert.equal(h.store.get(channel.id).updatedAt, initialAge);
+  await waitForName(h.store, channel);
+  assert.match(channel.name, /^🚨-urgent-🔴-attente-plainte-/u);
   const panel = channel.messageMap.get(ticket.panelMessageId).payload;
   assert.match(panel.embeds[0].toJSON().fields[3].value, /Urgente/);
   assert.ok(panel.components.flatMap((row) => row.toJSON().components).some((button) => button.custom_id === IDS.manage));
@@ -1621,6 +1623,8 @@ test('la priorité staff est persistante, idempotente et ne modifie pas l’anci
   const normal = await press(h, channel, IDS.normal, { userId: STAFF, roles: [ROLE] });
   assert.match(normal.response.content, /Priorité mise à jour.*Normale/);
   assert.equal(h.store.get(channel.id).urgent, false);
+  await waitForName(h.store, channel);
+  assert.match(channel.name, /^🔴-attente-plainte-/u);
   assert.equal(h.store.get(channel.id).updatedAt, initialAge);
   assert.deepEqual(channel.sent.at(-1).payload.allowedMentions, { parse: [] });
 });
@@ -1924,7 +1928,7 @@ test('changer le type déplace le salon, applique les nouveaux rôles et remet l
   assert.equal(h.store.findOpen(OWNER, 'plainte'), null);
   assert.equal(h.store.findOpen(OWNER, 'rc_staff').channelId, channel.id);
   await waitForName(h.store, channel);
-  assert.match(channel.name, /^🔴-attente-rc-staff-/u);
+  assert.match(channel.name, /^🚨-urgent-🔴-attente-rc-staff-/u);
   const oldStaff = await press(h, channel, IDS.manage, staffAccess);
   assert.match(oldStaff.response.content, /Seule l’équipe/);
   const newStaff = await press(h, channel, IDS.manage, { userId: STAFF, roles: [SPECIAL_ROLE], permissions: [PermissionFlagsBits.ViewChannel] });
@@ -2361,7 +2365,7 @@ test('le bouton prend puis laisse le ticket sans toucher à la fermeture ou aux 
   assert.ok(ids.includes(IDS.manage));
   assert.ok(ids.includes(IDS.close));
   await waitForName(h.store, channel);
-  assert.match(channel.name, /^🔴-attente-/u);
+  assert.match(channel.name, /^🚨-urgent-🔴-attente-/u);
 });
 
 test('un autre membre du staff ne peut reprendre le ticket qu’après confirmation', async (t) => {

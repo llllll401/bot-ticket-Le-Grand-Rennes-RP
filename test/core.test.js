@@ -74,6 +74,7 @@ test('le catalogue et le menu proposent les six catégories et une réinitialisa
 test('les noms de salons affichent le statut, le type et un numéro stable', () => {
   const ticket = record();
   assert.equal(channelName(ticket), '🔴-attente-plainte-elodie-0001');
+  assert.equal(channelName({ ...ticket, urgent: true }), '🚨-urgent-🔴-attente-plainte-elodie-0001');
   assert.equal(channelName({ ...ticket, type: 'rc_staff', status: 'form_sent' }), '📝-formulaire-envoye-rc-staff-elodie-0001');
   assert.equal(channelName({ ...ticket, type: 'rc_staff', status: 'review' }), '🔎-en-etude-rc-staff-elodie-0001');
   assert.equal(statusLabel({ ...ticket, type: 'rc_staff', status: 'oral_accepted' }), '✅ Accepté oral');
