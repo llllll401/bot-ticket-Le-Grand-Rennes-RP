@@ -1,7 +1,7 @@
 import { ChannelType, MessageFlags, PermissionFlagsBits, escapeMarkdown } from 'discord.js';
 import { AUTOMATIC_DELETION_CONTROL_USER_ID } from './commands.js';
 import { statusLabel, TYPE_BY_KEY } from './catalog.js';
-import { isUnknownInteraction, UserError } from './errors.js';
+import { isUnknownInteraction, isUnknownMessage, UserError } from './errors.js';
 import { KeyedLock } from './lock.js';
 import { isOverviewButton, overviewQueryFromOptions, parseOverviewButton, renderOverview } from './overview.js';
 import { canManageServer, isStaff } from './permissions.js';
@@ -110,6 +110,13 @@ async function reportError(interaction, error, logger) {
     logger.warn?.('Interaction Discord expirée avant sa réponse ; aucune réponse ne peut plus être envoyée.');
     return;
   }
+  // Une réponse différée peut disparaître avec le salon qui contenait le
+  // bouton, notamment après une fermeture réussie : ne pas tenter une seconde
+  // édition du même message inexistant.
+  if (isUnknownMessage(error)) {
+    logger.warn?.('Le message lié à l’interaction n’existe plus ; aucune réponse ne peut plus être envoyée.');
+    return;
+  }
   if (!(error instanceof UserError)) logger.error('Erreur pendant une interaction Discord :', error);
   const content = error instanceof UserError
     ? error.message
@@ -121,7 +128,13 @@ async function reportError(interaction, error, logger) {
       await interaction.reply({ content, ...ephemeral });
     }
   } catch (replyError) {
-    logger.error('Impossible de répondre à l’interaction :', replyError);
+    if (isUnknownInteraction(replyError)) {
+      logger.warn?.('Interaction Discord expirée avant sa réponse ; aucune réponse ne peut plus être envoyée.');
+    } else if (isUnknownMessage(replyError)) {
+      logger.warn?.('Le message lié à l’interaction n’existe plus ; aucune réponse ne peut plus être envoyée.');
+    } else {
+      logger.error('Impossible de répondre à l’interaction :', replyError);
+    }
   }
 }
 
@@ -477,11 +490,12 @@ export function createInteractionHandler({ config, service, logger = console }) 
         if (!messageId) throw new UserError('Cette demande de fermeture a expiré.');
         const close = interaction.customId === IDS.resolveOwnerCloseYes;
         if (close) {
-          // Répondre en privé avant de supprimer le salon. Si Discord refuse la
-          // suppression, le message public et ses boutons restent disponibles.
-          await interaction.deferReply(ephemeral);
+          // Acquitter avant la suppression : après une fermeture réussie, le
+          // message de réponse de l’interaction disparaît avec le salon et ne
+          // peut donc pas être modifié par editReply. En cas d’échec, le salon
+          // existe toujours et reportError affiche l’erreur sur cette réponse.
+          await interaction.deferUpdate();
           await service.answerResolutionCloseRequest(interaction.guild, interaction.channelId, messageId, interaction.user.id, true);
-          await interaction.editReply({ content: '✅ Ticket fermé à votre demande.', allowedMentions: { parse: [] } });
         } else {
           const result = await service.answerResolutionCloseRequest(
             interaction.guild, interaction.channelId, messageId, interaction.user.id, false,
