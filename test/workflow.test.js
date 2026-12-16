@@ -588,8 +588,10 @@ test('!resolve demande au créateur s’il souhaite fermer le ticket et conserve
   const yes = interaction(h.guild, {
     channel, customId: IDS.resolveOwnerCloseYes, userId: OWNER, message: recreatedPrompt,
   });
+  yes.editReply = async () => assert.fail('La réponse différée ne doit pas être modifiée après suppression du salon.');
   await h.handle(yes);
   assert.equal(yes.deferred, true);
+  assert.equal(yes.response, null);
   assert.equal(h.guild.channelMap.has(channel.id), false);
   assert.equal(h.store.get(channel.id), null);
   assert.match(channel.deleteReason, /Fermé par le propriétaire/);
