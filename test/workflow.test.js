@@ -2152,6 +2152,29 @@ test('une catégorie pleine est signalée et le journal protège les deux types'
   assert.equal(channel.parentId, CATEGORIES.plainte);
 });
 
+test('une limite Discord reporte automatiquement le changement de catégorie', async (t) => {
+  const h = harness(t);
+  const { channel } = await openTicket(h);
+  channel.failChannelEdit = new RateLimitError({
+    route: '/channels/:id', method: 'PATCH', retryAfter: 1, sublimitTimeout: 1,
+  });
+  const chosen = await choose(h, channel, `${IDS.manageCategory}${STAFF}`, 'question');
+  const delayed = await press(h, channel, chosen.response.components[0].toJSON().components[0].custom_id, staffAccess);
+  assert.match(delayed.response.content, /limite temporairement.*automatiquement/i);
+  const pending = h.store.get(channel.id).pendingReclassification;
+  assert.equal(pending.targetType, 'question');
+  assert.ok(Date.parse(pending.retryAt) > Date.now());
+  assert.equal(channel.parentId, CATEGORIES.plainte);
+  assert.equal(h.store.findOpen(OWNER, 'question').channelId, channel.id);
+
+  channel.failChannelEdit = null;
+  await waitUntil(() => h.store.get(channel.id)?.type === 'question');
+  assert.equal(h.store.get(channel.id).pendingReclassification, null);
+  assert.equal(channel.parentId, CATEGORIES.question);
+  assert.equal(h.store.findOpen(OWNER, 'plainte'), null);
+  assert.equal(h.store.findOpen(OWNER, 'question').channelId, channel.id);
+});
+
 test('si le salon disparaît pendant le changement de catégorie, le registre libère les deux types et les notes', async (t) => {
   const h = harness(t);
   const { channel } = await openTicket(h);
