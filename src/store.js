@@ -62,6 +62,7 @@ function validTicket(ticket, channelId, guildId) {
       || !Object.hasOwn(TYPE_BY_KEY, ticket.pendingReclassification.targetType)
       || ticket.pendingReclassification.targetType === ticket.type
       || !isId(ticket.pendingReclassification.actorId) || !isDate(ticket.pendingReclassification.requestedAt)
+      || (ticket.pendingReclassification.retryAt != null && !isDate(ticket.pendingReclassification.retryAt))
       || !Array.isArray(ticket.pendingReclassification.candidateRoleIds)
       || !ticket.pendingReclassification.candidateRoleIds.length
       || ticket.pendingReclassification.candidateRoleIds.some((role) => !isId(role) || role === guildId)

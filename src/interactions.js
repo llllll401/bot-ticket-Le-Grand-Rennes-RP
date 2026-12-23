@@ -321,6 +321,12 @@ export function createInteractionHandler({ config, service, logger = console }) 
       ensureDossierAccess(interaction, ticket, config);
       await interaction.deferUpdate();
       const result = await service.changeCategory(interaction.guild, interaction.channelId, target, interaction.user.id, { expectedCategory, authorize: freshDossierAuthorization(interaction, config) });
+      if (result.deferred) {
+        const seconds = Math.ceil((result.retryDelay ?? 0) / 1000);
+        const notice = `⏳ Discord limite temporairement ce changement. La catégorie **${TYPE_BY_KEY[target].label}** sera appliquée automatiquement dans environ ${seconds} s.`;
+        await interaction.editReply(dossierMenu(result.ticket, interaction.user.id, notice));
+        return true;
+      }
       const notice = `✅ Catégorie changée : ${TYPE_BY_KEY[target].label}. Le ticket est remis en attente.${result.warning ? `\n⚠️ ${result.warning}` : ''}`;
       if (isStaff(interaction, result.ticket, config)) await interaction.editReply(dossierMenu(result.ticket, interaction.user.id, notice));
       else await interaction.editReply({ content: `${notice}\nLa gestion est désormais réservée à l’équipe de cette catégorie.`, embeds: [], components: [], allowedMentions: { parse: [] } });

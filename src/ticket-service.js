@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { ChannelType, OverwriteType, PermissionFlagsBits, escapeMarkdown } from 'discord.js';
+import { ChannelType, OverwriteType, PermissionFlagsBits, RateLimitError, escapeMarkdown } from 'discord.js';
 import { channelName, isRcStaffWorkflowTicket, RC_STAFF_ACCEPTED_ROLE_ID, slugify, statusLabel, ticketNumber, TYPE_BY_KEY } from './catalog.js';
 import { cleanDossierText, MAX_INTERNAL_NOTES, MAX_INTERNAL_NOTE_LENGTH, MAX_ROLE_MESSAGE_LENGTH } from './dossier.js';
 import { isFullCategory, isServerChannelLimit, isUnknownChannel, isUnknownMember, isUnknownMessage, UserError } from './errors.js';
@@ -18,6 +18,11 @@ export { RC_STAFF_ACCEPTED_ROLE_ID } from './catalog.js';
 const slot = (ownerId) => ownerId;
 const now = () => new Date().toISOString();
 const STANDARD_WORKFLOW_STATUSES = Object.freeze(['waiting', 'claimed', 'progress', 'resolved']);
+const rateLimitDelay = (error) => Math.max(50, Math.max(
+  Number(error?.retryAfter) || 0,
+  Number(error?.sublimitTimeout) || 0,
+  Number(error?.timeToReset) || 0,
+) + 250);
 
 export class TicketService {
   constructor({ config, store, botUserId, logger = console, clock = Date.now }) {
@@ -31,6 +36,7 @@ export class TicketService {
     // occupé par une vérification ou une suppression automatique.
     this.pendingActivity = new Map();
     this.locks = new KeyedLock();
+    this.reclassificationTimers = new Map();
     this.names = new ChannelNameSynchronizer({
       store, locks: this.locks, guildId: config.guildId, logger,
       onSynced: (channel, ticket) => this.#refreshPanel(channel, ticket),
@@ -59,6 +65,7 @@ export class TicketService {
       this.store.remove(ticket.channelId);
       this.pendingActivity.delete(ticket.channelId);
       this.names.cancel(ticket.channelId);
+      this.#cancelReclassificationRetry(ticket.channelId);
       return null;
     }
     if (channel.guildId !== this.config.guildId || channel.type !== ChannelType.GuildText) {
@@ -97,6 +104,72 @@ export class TicketService {
     }
   }
 
+  #cancelReclassificationRetry(channelId) {
+    const job = this.reclassificationTimers.get(channelId);
+    if (!job) return;
+    clearTimeout(job.timer);
+    this.reclassificationTimers.delete(channelId);
+  }
+
+  #scheduleReclassificationRetry(guild, channelId, delay) {
+    if (this.stopped || this.reclassificationTimers.has(channelId)) return;
+    const ticket = this.store.get(channelId);
+    if (!ticket?.pendingReclassification || ticket.status === 'deleted') return;
+    const job = { timer: null };
+    job.timer = setTimeout(() => {
+      this.reclassificationTimers.delete(channelId);
+      void this.#retryPendingReclassification(guild, channelId).catch((error) => {
+        this.logger.error(`Impossible de reprendre le changement de catégorie du ticket #${ticketNumber(ticket.number)} :`, error);
+      });
+    }, Math.max(0, delay));
+    // Une reprise différée ne doit jamais empêcher l’arrêt propre du bot.
+    job.timer.unref?.();
+    this.reclassificationTimers.set(channelId, job);
+  }
+
+  #deferReclassification(guild, ticket, error) {
+    const current = this.store.get(ticket.channelId);
+    if (!current?.pendingReclassification || current.status === 'deleted') return null;
+    const delay = rateLimitDelay(error);
+    const retryAt = new Date(this.clock() + delay).toISOString();
+    const saved = this.store.save({
+      ...current,
+      pendingReclassification: { ...current.pendingReclassification, retryAt },
+    });
+    this.#scheduleReclassificationRetry(guild, saved.channelId, delay);
+    this.logger.warn?.(`Changement de catégorie du ticket #${ticketNumber(saved.number)} différé par Discord (${Math.ceil(delay / 1000)} s).`);
+    return { ticket: saved, delay, retryAt };
+  }
+
+  async #retryPendingReclassification(guild, channelId) {
+    if (this.stopped) return;
+    const stored = this.store.get(channelId);
+    if (!stored?.pendingReclassification || stored.status === 'deleted') return;
+    await this.locks.run(slot(stored.ownerId), async () => {
+      const ticket = this.store.get(channelId);
+      if (this.stopped || !ticket?.pendingReclassification || ticket.status === 'deleted') return;
+      const retryAt = Date.parse(ticket.pendingReclassification.retryAt ?? '');
+      const remaining = retryAt - this.clock();
+      if (Number.isFinite(retryAt) && remaining > 0) {
+        this.#scheduleReclassificationRetry(guild, channelId, remaining);
+        return;
+      }
+      const channel = await this.#fetchChannel(guild, ticket);
+      if (!channel || this.stopped) return;
+      try {
+        await this.#applyReclassification(guild, channel, ticket);
+      } catch (error) {
+        if (error instanceof RateLimitError) {
+          this.#deferReclassification(guild, ticket, error);
+          return;
+        }
+        // Le journal est conservé pour une reprise manuelle ou au redémarrage,
+        // mais une erreur non transitoire ne doit pas faire tomber le bot.
+        this.logger.error(`Changement de catégorie du ticket #${ticketNumber(ticket.number)} toujours interrompu :`, error);
+      }
+    });
+  }
+
   #clearPendingDeletion(guild, ticket) {
     const restored = this.store.save({ ...ticket, pendingDeletion: null });
     if (restored.renamePending) this.names.schedule(guild, restored.channelId);
@@ -114,6 +187,10 @@ export class TicketService {
       if (!channel) throw new UserError('Ce salon de ticket n’existe plus.');
       if (ticket.pendingDeletion) ticket = this.#clearPendingDeletion(guild, ticket);
       if (ticket.pendingReclassification && !allowPendingReclassification) {
+        const retryAt = Date.parse(ticket.pendingReclassification.retryAt ?? '');
+        if (Number.isFinite(retryAt) && retryAt > this.clock()) {
+          throw new UserError('Un changement de catégorie est en cours. Discord l’a différé : le bot le reprendra automatiquement.');
+        }
         throw new UserError('Un changement de catégorie est interrompu. Un administrateur doit vérifier les droits et redémarrer le bot.');
       }
       if (expectedCategory && (ticket.type !== expectedCategory.type
@@ -602,6 +679,7 @@ export class TicketService {
       staffRoleIds: [...desired], roleSyncPending: null, pendingReclassification: null,
       renamePending: true, updatedAt: now(),
     });
+    this.#cancelReclassificationRetry(channel.id);
     this.names.schedule(guild, channel.id);
     const warnings = [];
     try { await this.#refreshPanel(channel, next); }
@@ -630,13 +708,22 @@ export class TicketService {
       if (existing) throw new UserError('Ce membre possède déjà un ticket ouvert dans la catégorie choisie.');
       const pending = this.store.save({
         ...ticket, pendingReclassification: {
-          targetType, actorId, requestedAt: now(),
+          targetType, actorId, requestedAt: now(), retryAt: null,
           candidateRoleIds: [...new Set([...ticket.staffRoleIds, ...(ticket.roleSyncPending ?? []), ...this.config.staffRolesByType[targetType]])],
         },
       });
       try {
         return await this.#applyReclassification(guild, channel, pending);
       } catch (error) {
+        if (error instanceof RateLimitError) {
+          const deferred = this.#deferReclassification(guild, pending, error);
+          if (deferred) {
+            return {
+              ticket: deferred.ticket, deferred: true, retryAt: deferred.retryAt, retryDelay: deferred.delay,
+              warning: 'Discord limite temporairement ce changement de catégorie. La reprise est planifiée automatiquement.',
+            };
+          }
+        }
         this.logger.error('Changement de catégorie interrompu :', error);
         // Si le salon a disparu, finaliser sa suppression ; sinon conserver le
         // journal et les deux emplacements réservés jusqu'à la reprise.
@@ -898,6 +985,7 @@ export class TicketService {
       // Même en cas d'échec disque, Discord a confirmé la disparition du salon.
       this.pendingActivity.delete(ticket.channelId);
       this.names.cancel(ticket.channelId);
+      this.#cancelReclassificationRetry(ticket.channelId);
     }
   }
 
@@ -950,6 +1038,7 @@ export class TicketService {
     if (channel.guildId !== this.config.guildId) return;
     this.pendingActivity.delete(channel.id);
     this.names.cancel(channel.id);
+    this.#cancelReclassificationRetry(channel.id);
     const ticket = this.store.get(channel.id);
     if (!ticket || ticket.status === 'deleted') return;
     await this.locks.run(slot(ticket.ownerId), () => this.store.remove(channel.id));
@@ -974,12 +1063,13 @@ export class TicketService {
     this.#assertGuild(guild);
     for (const stored of this.store.list()) {
       if (stored.status === 'deleted' || !stored.pendingReclassification) continue;
-      await this.locks.run(slot(stored.ownerId), async () => {
-        const ticket = this.store.get(stored.channelId);
-        if (!ticket || ticket.status === 'deleted' || !ticket.pendingReclassification) return;
-        const channel = await this.#fetchChannel(guild, ticket);
-        if (channel) await this.#applyReclassification(guild, channel, ticket);
-      });
+      const retryAt = Date.parse(stored.pendingReclassification.retryAt ?? '');
+      const remaining = retryAt - this.clock();
+      if (Number.isFinite(retryAt) && remaining > 0) {
+        this.#scheduleReclassificationRetry(guild, stored.channelId, remaining);
+        continue;
+      }
+      await this.#retryPendingReclassification(guild, stored.channelId);
     }
   }
 
@@ -1069,6 +1159,7 @@ export class TicketService {
     this.stopped = true;
     this.pendingActivity.clear();
     this.names.stop();
+    for (const channelId of [...this.reclassificationTimers.keys()]) this.#cancelReclassificationRetry(channelId);
   }
 
   // Enregistrer tous les rôles potentiellement touchés AVANT de modifier Discord.
