@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { ChannelType, OverwriteType, PermissionFlagsBits, RateLimitError, escapeMarkdown } from 'discord.js';
-import { channelName, isRcStaffWorkflowTicket, RC_STAFF_ACCEPTED_ROLE_ID, slugify, statusLabel, ticketNumber, TYPE_BY_KEY } from './catalog.js';
+import { channelName, isRcStaffWorkflowTicket, RC_STAFF_ACCEPTED_ROLE_ID, RC_STAFF_WORKFLOW_STATUSES, slugify, statusLabel, ticketNumber, TYPE_BY_KEY } from './catalog.js';
 import { cleanDossierText, MAX_INTERNAL_NOTES, MAX_INTERNAL_NOTE_LENGTH, MAX_ROLE_MESSAGE_LENGTH } from './dossier.js';
 import { isFullCategory, isServerChannelLimit, isUnknownChannel, isUnknownMember, isUnknownMessage, UserError } from './errors.js';
 import { inactivityDueAt, latestHumanMessageSince } from './inactivity.js';
@@ -18,6 +18,9 @@ export { RC_STAFF_ACCEPTED_ROLE_ID } from './catalog.js';
 const slot = (ownerId) => ownerId;
 const now = () => new Date().toISOString();
 const STANDARD_WORKFLOW_STATUSES = Object.freeze(['waiting', 'claimed', 'progress', 'resolved']);
+const hasLegacyRcStaffWorkflow = (ticket) => ticket?.type === 'rc_staff'
+  && !['closed', 'deleted'].includes(ticket.status)
+  && !RC_STAFF_WORKFLOW_STATUSES.includes(ticket.status);
 const rateLimitDelay = (error) => Math.max(50, Math.max(
   Number(error?.retryAfter) || 0,
   Number(error?.sublimitTimeout) || 0,
@@ -596,6 +599,9 @@ export class TicketService {
     }
     return this.#withTicket(guild, channelId, async (ticket, channel) => {
       if (ticket.status === 'closed') throw new UserError('Ce ticket est fermé.');
+      if (isRcStaffWorkflowTicket(ticket)) {
+        throw new UserError('L’attribution standard n’est pas disponible pour un ticket RC STAFF. Utilisez le panneau actualisé.');
+      }
       const revision = ticket.assignmentRevision ?? 0;
       // Deux clics sur le même panneau ne doivent pas prendre puis aussitôt
       // laisser le ticket, ni modifier une attribution qui a changé entre-temps.
@@ -1045,10 +1051,54 @@ export class TicketService {
 
   async repair(guild, channelId, { expectedCategory } = {}) {
     return this.#withTicket(guild, channelId, async (ticket, channel) => {
-      const next = { ...ticket, renamePending: true };
+      const repairsRcStaffWorkflow = hasLegacyRcStaffWorkflow(ticket);
+      const next = repairsRcStaffWorkflow
+        ? {
+          ...ticket, status: 'form_sent', assignedTo: null, progressDetail: null,
+          // Invalider aussi les boutons standards d’un ancien panneau, même
+          // si Discord garde ce message en cache quelque temps.
+          assignmentRevision: (ticket.assignmentRevision ?? 0) + Number(ticket.assignedTo !== null),
+          resolutionCloseRequest: null, renamePending: true, updatedAt: now(),
+        }
+        : { ...ticket, renamePending: true };
       this.store.save(next);
       this.names.schedule(guild, channelId, { retryNow: true });
-      return this.#refreshPanel(channel, next);
+
+      if (!repairsRcStaffWorkflow) {
+        return { message: await this.#refreshPanel(channel, next), repairsRcStaffWorkflow: false };
+      }
+
+      try {
+        // Comme lors d’une ouverture normale, le panneau est disponible avant
+        // les messages de candidature. Ainsi, /ticket-panneau remet en état
+        // un ancien RC STAFF ouvert avec le flux standard dans son intégralité.
+        const message = await this.#refreshPanel(channel, next);
+        await channel.send(ticketGreeting(next));
+        await channel.send(rcStaffApplicationForm());
+        return { message, repairsRcStaffWorkflow: true };
+      } catch (error) {
+        this.logger.error('Réparation RC STAFF incomplète :', error);
+        // Ne jamais afficher « Formulaire envoyé » si son renvoi a échoué.
+        // Conserver les éventuels identifiants du panneau recréé, mais restaurer
+        // l’état du workflow pour qu’une nouvelle réparation reste possible.
+        try {
+          const current = this.store.get(channelId);
+          if (current) {
+            const rollback = this.store.save({
+              ...current, status: ticket.status, assignedTo: ticket.assignedTo,
+              progressDetail: ticket.progressDetail, assignmentRevision: ticket.assignmentRevision,
+              resolutionCloseRequest: ticket.resolutionCloseRequest,
+              renamePending: true, updatedAt: now(),
+            });
+            this.names.schedule(guild, channelId, { retryNow: true });
+            try { await this.#refreshPanel(channel, rollback); }
+            catch (panelError) { this.logger.error('Workflow RC STAFF restauré, mais panneau impossible à actualiser :', panelError); }
+          }
+        } catch (rollbackError) {
+          this.logger.error('Impossible de restaurer le workflow RC STAFF après un échec de réparation :', rollbackError);
+        }
+        throw new UserError('Le panneau a été réparé, mais le formulaire RC STAFF n’a pas pu être renvoyé. Vérifiez les permissions du bot puis relancez /ticket-panneau.');
+      }
     }, { expectedCategory });
   }
 
