@@ -674,7 +674,10 @@ export class TicketService {
     });
     const next = this.store.save({
       ...ticket, type: targetType, categoryRevision: (ticket.categoryRevision ?? 0) + 1,
-      status: 'waiting', assignedTo: null, progressDetail: null, resolutionCloseRequest: null,
+      // Reclasser vers RC STAFF doit aussi adopter le workflow dédié : laisser
+      // « waiting » ici ferait réapparaître les boutons des tickets standards.
+      status: targetType === 'rc_staff' ? 'form_sent' : 'waiting', assignedTo: null,
+      progressDetail: null, resolutionCloseRequest: null,
       assignmentRevision: (ticket.assignmentRevision ?? 0) + Number(ticket.assignedTo !== null),
       staffRoleIds: [...desired], roleSyncPending: null, pendingReclassification: null,
       renamePending: true, updatedAt: now(),
@@ -687,9 +690,24 @@ export class TicketService {
       this.logger.error('Catégorie changée, mais panneau non actualisé :', error);
       warnings.push('Le panneau n’a pas pu être actualisé : utilisez /ticket-panneau.');
     }
+    if (targetType === 'rc_staff') {
+      try {
+        // Comme lors d’une ouverture directe, conserver le panneau, le bonjour
+        // puis le formulaire pour toute candidature RC STAFF créée par un
+        // changement de catégorie.
+        await channel.send(ticketGreeting(next));
+        await channel.send(rcStaffApplicationForm());
+      } catch (error) {
+        this.logger.error('Catégorie changée vers RC STAFF, mais formulaire impossible à envoyer :', error);
+        warnings.push('Le formulaire RC STAFF n’a pas pu être envoyé. Prévenez le staff.');
+      }
+    }
     try {
+      const content = targetType === 'rc_staff'
+        ? '🔄 Catégorie : **RC STAFF**. Le parcours de recrutement est prêt.'
+        : `🔄 Catégorie : **${TYPE_BY_KEY[targetType].label}**. Le ticket est remis en attente.`;
       await channel.send({
-        content: `🔄 Catégorie : **${TYPE_BY_KEY[targetType].label}**. Le ticket est remis en attente.`,
+        content,
         allowedMentions: { parse: [] },
       });
     } catch (error) {

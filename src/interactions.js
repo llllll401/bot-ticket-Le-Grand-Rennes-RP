@@ -327,7 +327,10 @@ export function createInteractionHandler({ config, service, logger = console }) 
         await interaction.editReply(dossierMenu(result.ticket, interaction.user.id, notice));
         return true;
       }
-      const notice = `✅ Catégorie changée : ${TYPE_BY_KEY[target].label}. Le ticket est remis en attente.${result.warning ? `\n⚠️ ${result.warning}` : ''}`;
+      const workflowNotice = target === 'rc_staff'
+        ? 'Le formulaire RC STAFF est envoyé et le ticket passe à « Formulaire envoyé ».'
+        : 'Le ticket est remis en attente.';
+      const notice = `✅ Catégorie changée : ${TYPE_BY_KEY[target].label}. ${workflowNotice}${result.warning ? `\n⚠️ ${result.warning}` : ''}`;
       if (isStaff(interaction, result.ticket, config)) await interaction.editReply(dossierMenu(result.ticket, interaction.user.id, notice));
       else await interaction.editReply({ content: `${notice}\nLa gestion est désormais réservée à l’équipe de cette catégorie.`, embeds: [], components: [], allowedMentions: { parse: [] } });
       return true;
