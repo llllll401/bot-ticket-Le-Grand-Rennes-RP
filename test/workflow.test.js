@@ -491,9 +491,12 @@ test('un panneau RC STAFF marqué à jour est réparé s’il affiche encore l�
 
   // Reproduit les tickets créés pendant un ancien déploiement : le registre
   // indique la version courante, mais Discord conserve le panneau générique.
-  panel.payload = ticketPanel({ ...ticket, status: 'waiting' });
+  panel.payload = ticketPanel({ ...ticket, type: 'plainte', status: 'waiting' });
   assert.equal(ticket.panelVersion, TICKET_PANEL_VERSION);
   assert.ok(panel.payload.components.flatMap((row) => row.toJSON().components)
+    .some((button) => button.custom_id.startsWith(IDS.assignmentToggle)));
+  const rcStaffFallback = ticketPanel({ ...ticket, status: 'waiting' });
+  assert.ok(!rcStaffFallback.components.flatMap((row) => row.toJSON().components)
     .some((button) => button.custom_id.startsWith(IDS.assignmentToggle)));
 
   await h.service.refreshOutdatedPanels(h.guild);
@@ -1901,7 +1904,7 @@ test('changer le type déplace le salon, applique les nouveaux rôles et remet l
   const submenu = await press(h, channel, IDS.changeCategory, staffAccess);
   assert.equal(submenu.response.components[0].toJSON().components[0].custom_id, `${IDS.manageCategory}${STAFF}`);
   const selected = await choose(h, channel, `${IDS.manageCategory}${STAFF}`, 'rc_staff');
-  assert.match(selected.response.content, /responsable libéré.*remis en attente/);
+  assert.match(selected.response.content, /responsable libéré.*formulaire RC STAFF sera envoyé/);
   assert.match(selected.response.content, /accès ajoutés manuellement restent/);
   const confirmId = selected.response.components[0].toJSON().components[0].custom_id;
   const done = await press(h, channel, confirmId, staffAccess);
@@ -1910,7 +1913,7 @@ test('changer le type déplace le salon, applique les nouveaux rôles et remet l
   const ticket = h.store.get(channel.id);
   assert.equal(ticket.type, 'rc_staff');
   assert.equal(ticket.categoryRevision, 1);
-  assert.equal(ticket.status, 'waiting');
+  assert.equal(ticket.status, 'form_sent');
   assert.equal(ticket.assignedTo, null);
   assert.equal(ticket.urgent, true);
   assert.equal(channel.parentId, CATEGORIES.rc_staff);
@@ -1920,8 +1923,13 @@ test('changer le type déplace le salon, applique les nouveaux rôles et remet l
   assert.equal(ticket.panelMessageId, channel.sent[0].id);
   const panel = channel.messageMap.get(ticket.panelMessageId).payload;
   assert.match(panel.embeds[0].toJSON().title, /Ticket #\d{4} • RC STAFF/);
-  assert.match(panel.embeds[0].toJSON().fields.find((field) => field.name === 'Statut').value, /En attente/);
+  assert.match(panel.embeds[0].toJSON().fields.find((field) => field.name === 'Statut').value, /Formulaire envoyé/);
   assert.match(panel.content, new RegExp(`<@&${SPECIAL_ROLE}>`));
+  assert.deepEqual(channel.sent.at(-3).payload, {
+    content: `Bonjour <@${OWNER}> !`,
+    allowedMentions: { parse: [], users: [OWNER] },
+  });
+  assert.match(channel.sent.at(-2).payload.content, /^🛡️・𝐅𝐎𝐑𝐌𝐔𝐋𝐀𝐈𝐑𝐄 𝐑𝐂 𝐒𝐓𝐀𝐅𝐅/m);
   assert.ok(!panel.content.includes(`<@&${ROLE}>`));
   assert.equal(channel.permissionOverwrites.cache.has(ROLE), false);
   assert.equal(permission(channel, SPECIAL_ROLE, 'ViewChannel'), true);
@@ -1930,7 +1938,7 @@ test('changer le type déplace le salon, applique les nouveaux rôles et remet l
   assert.equal(h.store.findOpen(OWNER, 'plainte'), null);
   assert.equal(h.store.findOpen(OWNER, 'rc_staff').channelId, channel.id);
   await waitForName(h.store, channel);
-  assert.match(channel.name, /^🚨-urgent-🔴-attente-rc-staff-/u);
+  assert.match(channel.name, /^🚨-urgent-📝-formulaire-envoye-rc-staff-/u);
   const oldStaff = await press(h, channel, IDS.manage, staffAccess);
   assert.match(oldStaff.response.content, /Seule l’équipe/);
   const newStaff = await press(h, channel, IDS.manage, { userId: STAFF, roles: [SPECIAL_ROLE], permissions: [PermissionFlagsBits.ViewChannel] });

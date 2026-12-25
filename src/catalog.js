@@ -45,7 +45,10 @@ export const STATUSES = Object.freeze({
 });
 
 export function isRcStaffWorkflowTicket(ticket) {
-  return ticket?.type === 'rc_staff' && RC_STAFF_WORKFLOW_STATUSES.includes(ticket.status);
+  // Un ticket RC STAFF garde son panneau dédié, même si une ancienne version
+  // lui a laissé un statut générique. Cela évite qu’un bouton d’attribution
+  // propre aux autres tickets réapparaisse sur une candidature staff.
+  return ticket?.type === 'rc_staff' && !['closed', 'deleted'].includes(ticket.status);
 }
 
 export function slugify(value) {

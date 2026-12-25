@@ -377,9 +377,12 @@ export function categoryConfirmation(ticket, viewerId, targetType) {
     new ButtonBuilder().setCustomId(id).setLabel('Confirmer le changement').setStyle(ButtonStyle.Danger),
     new ButtonBuilder().setCustomId(`${IDS.manageBack}${viewerId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary),
   );
+  const workflowNotice = targetType === 'rc_staff'
+    ? 'le formulaire RC STAFF sera envoyé et le ticket passera à « Formulaire envoyé ».'
+    : 'le ticket sera remis en attente.';
   return {
     content: `Passer de **${TYPE_BY_KEY[ticket.type].label}** à **${TYPE_BY_KEY[targetType].label}** ?\n`
-      + 'Le salon sera déplacé, les rôles staff configurés seront remplacés, le responsable libéré et le ticket remis en attente. '
+      + `Le salon sera déplacé, les rôles staff configurés seront remplacés, le responsable libéré et ${workflowNotice} `
       + 'Vous pourriez perdre l’accès. Les accès ajoutés manuellement restent en place : vérifiez-les pour un dossier sensible.',
     embeds: [], components: [row], allowedMentions: { parse: [] },
   };
