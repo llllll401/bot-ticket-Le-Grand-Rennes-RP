@@ -10,7 +10,7 @@ export const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder()
     .setName('ticket-panneau')
-    .setDescription('Réparer le panneau de gestion et le nom du ticket actuel.'),
+    .setDescription('Réparer le panneau, le nom et le workflow du ticket actuel.'),
   new SlashCommandBuilder()
     .setName('ticket-prendre')
     .setDescription('Prendre ou reprendre le ticket actuel.'),

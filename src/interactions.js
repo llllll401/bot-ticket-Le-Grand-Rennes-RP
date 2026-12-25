@@ -439,8 +439,11 @@ export function createInteractionHandler({ config, service, logger = console }) 
           const ticket = service.requireTicket(interaction.channelId);
           ensureStaff(interaction, ticket, config);
           await interaction.deferReply(ephemeral);
-          const message = await service.repair(interaction.guild, interaction.channelId, { expectedCategory: categoryVersion(ticket) });
-          await interaction.editReply({ content: `✅ Panneau rétabli : ${message.url}\nLe nom du salon sera synchronisé dès que Discord le permettra.` });
+          const result = await service.repair(interaction.guild, interaction.channelId, { expectedCategory: categoryVersion(ticket) });
+          const workflowNotice = result.repairsRcStaffWorkflow
+            ? '\n🛡️ Le workflow RC STAFF a aussi été rétabli : statut « Formulaire envoyé », puis message de bienvenue et formulaire renvoyés.'
+            : '';
+          await interaction.editReply({ content: `✅ Panneau rétabli : ${result.message.url}\nLe nom du salon sera synchronisé dès que Discord le permettra.${workflowNotice}` });
         } else if (interaction.commandName === 'ticket-prendre') {
           const ticket = service.requireTicket(interaction.channelId);
           ensureStaff(interaction, ticket, config);

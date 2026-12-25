@@ -510,6 +510,50 @@ test('un panneau RC STAFF marqué à jour est réparé s’il affiche encore l�
   assert.ok(!refreshed.some((button) => button.custom_id.startsWith(IDS.assignmentToggle)));
 });
 
+test('/ticket-panneau rétablit entièrement un ticket RC STAFF ouvert avec le workflow standard', async (t) => {
+  const h = harness(t);
+  const { channel } = await openTicket(h, 'rc_staff');
+  const current = h.store.get(channel.id);
+  const broken = h.store.save({
+    ...current, status: 'claimed', assignedTo: STAFF, progressDetail: null,
+    assignmentRevision: 4, resolutionCloseRequest: null, renamePending: false,
+  });
+  const panel = channel.messageMap.get(broken.panelMessageId);
+  // Simule le panneau générique et le statut qu’un ancien déploiement pouvait
+  // laisser sur un ticket créé directement en RC STAFF.
+  panel.payload = ticketPanel({ ...broken, type: 'plainte', status: 'claimed' });
+  channel.name = '🟠-pris-en-charge-plainte-elodie-0001';
+
+  const repair = interaction(h.guild, {
+    kind: 'command', channel, commandName: 'ticket-panneau', ...staffAccess,
+  });
+  await h.handle(repair);
+
+  const restored = h.store.get(channel.id);
+  assert.match(repair.response.content, /workflow RC STAFF.*Formulaire envoyé.*formulaire renvoyés/is);
+  assert.equal(restored.status, 'form_sent');
+  assert.equal(restored.assignedTo, null);
+  assert.equal(restored.progressDetail, null);
+  assert.equal(restored.assignmentRevision, 5);
+  const buttons = panel.payload.components.flatMap((row) => row.toJSON().components);
+  const status = panel.payload.embeds[0].toJSON().fields.find((field) => field.name === 'Statut');
+  assert.equal(status.value, '📝 Formulaire envoyé');
+  assert.ok(buttons.some((button) => button.custom_id === IDS.rcStaffReview));
+  assert.ok(!buttons.some((button) => button.custom_id.startsWith(IDS.assignmentToggle)));
+  assert.deepEqual(channel.sent.at(-2).payload, {
+    content: `Bonjour <@${OWNER}> !`,
+    allowedMentions: { parse: [], users: [OWNER] },
+  });
+  assert.match(channel.sent.at(-1).payload.content, /^🛡️・𝐅𝐎𝐑𝐌𝐔𝐋𝐀𝐈𝐑𝐄 𝐑𝐂 𝐒𝐓𝐀𝐅𝐅/m);
+  await waitForName(h.store, channel);
+  assert.match(channel.name, /^📝-formulaire-envoye-rc-staff-/u);
+
+  // Un ancien bouton Discord ne doit plus réintroduire l’attribution standard.
+  const stale = await press(h, channel, `${IDS.assignmentToggle}rc_staff:0:4`, staffAccess);
+  assert.match(stale.response.content, /attribution standard n’est pas disponible.*RC STAFF/i);
+  assert.equal(h.store.get(channel.id).status, 'form_sent');
+});
+
 test('fermer le recrutement staff bloque seulement les nouveaux tickets RC STAFF', async (t) => {
   const h = harness(t);
   h.store.setRcStaffRecruitmentEnabled(false);
