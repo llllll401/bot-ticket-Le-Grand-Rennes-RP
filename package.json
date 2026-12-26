@@ -1,8 +1,8 @@
 {
-  "name": "bot-ticket-rennes-rp",
+  "name": "bot-ticket-madrid-rp",
   "version": "1.0.0",
   "private": true,
-  "description": "Bot Discord de tickets en français pour Rennes RP",
+  "description": "Bot Discord de tickets en français pour Madrid RP",
   "type": "module",
   "engines": {
     "node": ">=20"

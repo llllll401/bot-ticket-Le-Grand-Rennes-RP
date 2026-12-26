@@ -19,7 +19,7 @@ function parisMinutes(timestamp) {
   return Number(values.hour) * 60 + Number(values.minute);
 }
 
-// Les actions automatiques sont limitées à la plage horaire du serveur Rennes RP,
+// Les actions automatiques sont limitées à la plage horaire du serveur Madrid RP,
 // y compris lors des changements d’heure Europe/Paris.
 export function isInactivityAutomationActive(timestamp = Date.now()) {
   if (!Number.isFinite(timestamp)) return false;

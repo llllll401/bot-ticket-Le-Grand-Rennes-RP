@@ -55,7 +55,7 @@ export const IDS = Object.freeze({
 export function publicPanel() {
   const embed = new EmbedBuilder()
     .setColor(0x5865f2)
-    .setTitle('🎫 Tickets • Rennes RP')
+    .setTitle('🎫 Tickets • Madrid RP')
     .setDescription(
       'Besoin d’aide ? Choisissez le type de votre demande ci-dessous.\n' +
       'Un salon privé sera créé pour vous et l’équipe concernée. Merci d’y expliquer votre demande.\n' +
@@ -126,7 +126,7 @@ export function resolveOwnerCloseUnavailable() {
 
 export function rcStaffApplicationForm() {
   return {
-    content: `🛡️・𝐅𝐎𝐑𝐌𝐔𝐋𝐀𝐈𝐑𝐄 𝐑𝐂 𝐒𝐓𝐀𝐅𝐅 — 𝐑𝐄𝐍𝐍𝐄𝐒 𝐑𝐏
+    content: `🛡️・𝐅𝐎𝐑𝐌𝐔𝐋𝐀𝐈𝐑𝐄 𝐑𝐂 𝐒𝐓𝐀𝐅𝐅 — 𝐌𝐀𝐃𝐑𝐈𝐃 𝐑𝐏
 
 Bienvenue ! Réponds sérieusement à toutes les questions. Nous recherchons des personnes matures, actives et respectueuses du règlement.
 
@@ -134,7 +134,7 @@ Bienvenue ! Réponds sérieusement à toutes les questions. Nous recherchons des
 
 1. Âge ?
 
-2. Ancienneté sur Rennes RP ?
+2. Ancienneté sur Madrid RP ?
 
 3. Staff ailleurs actuellement ? (Serveur/grade)
 
@@ -193,7 +193,7 @@ Bienvenue ! Réponds sérieusement à toutes les questions. Nous recherchons des
 
 export function unbanApplicationForm() {
   return {
-    content: `🔓 ┃ Demande deban  — Rennes RP
+    content: `🔓 ┃ Demande deban  — Madrid RP
 
 👤 ┃ Informations
 

@@ -238,7 +238,7 @@ function interaction(guild, options = {}) {
 }
 
 function harness(t, overrides = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rennes-tickets-flow-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'madrid-tickets-flow-'));
   let service;
   t.after(() => { service?.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
   const rawConfig = {
@@ -438,8 +438,8 @@ test('un ticket RC STAFF envoie le panneau, puis le bonjour et le formulaire dan
   assert.equal(form.embeds, undefined);
   assert.equal(form.components, undefined);
   assert.deepEqual(form.allowedMentions, { parse: [] });
-  assert.match(form.content, /^🛡️・𝐅𝐎𝐑𝐌𝐔𝐋𝐀𝐈𝐑𝐄 𝐑𝐂 𝐒𝐓𝐀𝐅𝐅 — 𝐑𝐄𝐍𝐍𝐄𝐒 𝐑𝐏$/m);
-  assert.match(form.content, /1\. Âge \?\n\n2\. Ancienneté sur Rennes RP \?/);
+  assert.match(form.content, /^🛡️・𝐅𝐎𝐑𝐌𝐔𝐋𝐀𝐈𝐑𝐄 𝐑𝐂 𝐒𝐓𝐀𝐅𝐅 — 𝐌𝐀𝐃𝐑𝐈𝐃 𝐑𝐏$/m);
+  assert.match(form.content, /1\. Âge \?\n\n2\. Ancienneté sur Madrid RP \?/);
   assert.match(form.content, /23\. Es-tu capable de travailler en équipe \?/);
   assert.match(form.content, /👑 Bonne chance à tous ! Un entretien vocal pourra être organisé après la sélection\.$/);
   assert.ok(form.content.length <= 2_000);
@@ -657,7 +657,7 @@ test('un ticket Demande UNBAN envoie le panneau, puis le bonjour et le formulair
   assert.equal(form.embeds, undefined);
   assert.equal(form.components, undefined);
   assert.deepEqual(form.allowedMentions, { parse: [] });
-  assert.equal(form.content, `🔓 ┃ Demande deban  — Rennes RP
+  assert.equal(form.content, `🔓 ┃ Demande deban  — Madrid RP
 
 👤 ┃ Informations
 
